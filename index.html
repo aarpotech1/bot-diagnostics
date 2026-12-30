@@ -280,6 +280,15 @@
 
     <section class="panel">
       <div class="panel-head">
+        <h2>Passcode lock</h2>
+      </div>
+      <p class="hint">Lock the dashboard behind a 4-digit PIN. The passcode is stored locally on this device.</p>
+      <div id="passcode-settings"></div>
+      <div id="passcode-feedback" class="backup-feedback" role="status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <h2>Appearance</h2>
         <select id="theme-select" class="theme-select" aria-label="Theme">
           <option value="system">Match system</option>
@@ -310,6 +319,7 @@
   <div id="report-root"></div>
   <div id="alertlog-root"></div>
   <div id="wall-root"></div>
+  <div id="lock-root"></div>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root"></div>
 

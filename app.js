@@ -56,6 +56,9 @@
     themeSelect: document.getElementById('theme-select'),
     retentionRows: document.getElementById('retention-rows'),
     retentionFeedback: document.getElementById('retention-feedback'),
+    passcodeSettings: document.getElementById('passcode-settings'),
+    passcodeFeedback: document.getElementById('passcode-feedback'),
+    lockRoot: document.getElementById('lock-root'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -166,6 +169,7 @@
       webhookQueue: [],
       logFilters: [],
       theme: 'system',
+      passcodeHash: '',
       retention: { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 },
       autoCheck: true
     };
@@ -203,6 +207,7 @@
         return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
       }).slice(0, 20);
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
+      if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
       if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
       parsed.logFilters = parsed.logFilters.filter(function (f) {
         return f && typeof f.name === 'string';
@@ -3654,6 +3659,7 @@
           })
         : [],
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
+      passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
       retention: (function () {
         var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
         var src = data.retention && typeof data.retention === 'object' ? data.retention : {};
@@ -3693,6 +3699,7 @@
       webhookQueue: state.webhookQueue,
       logFilters: state.logFilters,
       theme: state.theme,
+      passcodeHash: state.passcodeHash,
       retention: state.retention,
       autoCheck: state.autoCheck
     };
@@ -3760,6 +3767,11 @@
       closeReport();
       closeAlertLog();
       closeWall();
+      sessionUnlocked = false;
+      lockPin = '';
+      lockError = '';
+      renderPasscodeSettings();
+      renderLock();
       applyTheme();
       if (els.themeSelect) els.themeSelect.value = state.theme;
       syncRetentionInputs();
@@ -4706,6 +4718,189 @@
     els.retentionFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
   }
 
+  /* Passcode lock */
+  var sessionUnlocked = false;
+  var lockPin = '';
+  var lockError = '';
+
+  function hashPin(pin) {
+    var s = 'botdiag:' + String(pin || '');
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) {
+      h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
+    }
+    return h.toString(16);
+  }
+
+  function isLocked() {
+    return !!(state.passcodeHash) && !sessionUnlocked;
+  }
+
+  function renderLock() {
+    if (!els.lockRoot) return;
+    if (!isLocked()) {
+      els.lockRoot.innerHTML = '';
+      document.body.classList.remove('lock-open');
+      return;
+    }
+    var dots = '';
+    for (var i = 0; i < 4; i++) {
+      dots += '<span class="lock-dot' + (i < lockPin.length ? ' filled' : '') + '"></span>';
+    }
+    var keypad = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(function (key) {
+      return '<button type="button" class="lock-key" data-lock-key="' + key + '">' + key + '</button>';
+    }).join('');
+    keypad += '<span class="lock-key-spacer"></span>' +
+      '<button type="button" class="lock-key" data-lock-key="0">0</button>' +
+      '<button type="button" class="lock-key lock-key-back" data-lock-key="back" aria-label="Delete">⌫</button>';
+    els.lockRoot.innerHTML =
+      '<div class="lock-screen">' +
+        '<div class="lock-card">' +
+          '<div class="lock-icon">' +
+            '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/><circle cx="12" cy="16" r="1.4" fill="currentColor" stroke="none"/></svg>' +
+          '</div>' +
+          '<h1 class="lock-title">Dashboard locked</h1>' +
+          '<p class="lock-sub">Enter your 4-digit passcode</p>' +
+          '<div class="lock-dots">' + dots + '</div>' +
+          '<div class="lock-error" role="alert">' + (lockError ? esc(lockError) : '') + '</div>' +
+          '<div class="lock-keypad">' + keypad + '</div>' +
+          '<p class="lock-hint">This lock is stored locally on this device.</p>' +
+        '</div>' +
+      '</div>';
+    document.body.classList.add('lock-open');
+  }
+
+  function handleLockKey(key) {
+    if (!isLocked()) return;
+    if (key === 'back') {
+      lockPin = lockPin.slice(0, -1);
+      lockError = '';
+      renderLock();
+      return;
+    }
+    if (!/^\d$/.test(key)) return;
+    if (lockPin.length >= 4) return;
+    lockPin += key;
+    lockError = '';
+    if (lockPin.length === 4) {
+      if (hashPin(lockPin) === state.passcodeHash) {
+        sessionUnlocked = true;
+        lockPin = '';
+        lockError = '';
+        renderLock();
+        render();
+      } else {
+        lockPin = '';
+        lockError = 'Incorrect passcode. Try again.';
+        renderLock();
+      }
+      return;
+    }
+    renderLock();
+  }
+
+  function showPasscodeFeedback(message, kind) {
+    if (!els.passcodeFeedback) return;
+    els.passcodeFeedback.textContent = message;
+    els.passcodeFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
+  }
+
+  function renderPasscodeSettings() {
+    if (!els.passcodeSettings) return;
+    var locked = !!state.passcodeHash;
+    if (!locked) {
+      els.passcodeSettings.innerHTML =
+        '<div class="field">' +
+          '<label for="f-passcode-new">New 4-digit PIN</label>' +
+          '<input id="f-passcode-new" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">' +
+        '</div>' +
+        '<div class="backup-actions">' +
+          '<button class="primary" id="passcode-enable" type="button">Turn on lock</button>' +
+        '</div>';
+      var enableBtn = document.getElementById('passcode-enable');
+      if (enableBtn) {
+        enableBtn.addEventListener('click', function () {
+          var input = document.getElementById('f-passcode-new');
+          var pin = (input ? input.value : '').trim();
+          if (!/^\d{4}$/.test(pin)) {
+            showPasscodeFeedback('Enter exactly 4 digits.', 'error');
+            return;
+          }
+          state.passcodeHash = hashPin(pin);
+          sessionUnlocked = true;
+          lockPin = '';
+          lockError = '';
+          saveState();
+          renderPasscodeSettings();
+          showPasscodeFeedback('Lock is on. You will need this PIN next time you open the dashboard.', 'ok');
+        });
+      }
+    } else {
+      els.passcodeSettings.innerHTML =
+        '<div class="field">' +
+          '<label for="f-passcode-current">Current PIN</label>' +
+          '<input id="f-passcode-current" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">' +
+        '</div>' +
+        '<div class="field">' +
+          '<label for="f-passcode-new">New 4-digit PIN</label>' +
+          '<input id="f-passcode-new" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">' +
+        '</div>' +
+        '<div class="backup-actions">' +
+          '<button class="primary" id="passcode-change" type="button">Change PIN</button>' +
+          '<button class="secondary" id="passcode-remove" type="button">Remove lock</button>' +
+        '</div>';
+      var changeBtn = document.getElementById('passcode-change');
+      var removeBtn = document.getElementById('passcode-remove');
+      if (changeBtn) {
+        changeBtn.addEventListener('click', function () {
+          var curEl = document.getElementById('f-passcode-current');
+          var newEl = document.getElementById('f-passcode-new');
+          var cur = (curEl ? curEl.value : '').trim();
+          var next = (newEl ? newEl.value : '').trim();
+          if (hashPin(cur) !== state.passcodeHash) {
+            showPasscodeFeedback('Current PIN is incorrect.', 'error');
+            return;
+          }
+          if (!/^\d{4}$/.test(next)) {
+            showPasscodeFeedback('New PIN must be exactly 4 digits.', 'error');
+            return;
+          }
+          state.passcodeHash = hashPin(next);
+          saveState();
+          renderPasscodeSettings();
+          showPasscodeFeedback('Passcode changed.', 'ok');
+        });
+      }
+      if (removeBtn) {
+        removeBtn.addEventListener('click', function () {
+          var curEl = document.getElementById('f-passcode-current');
+          var cur = (curEl ? curEl.value : '').trim();
+          if (hashPin(cur) !== state.passcodeHash) {
+            showPasscodeFeedback('Current PIN is incorrect.', 'error');
+            return;
+          }
+          state.passcodeHash = '';
+          sessionUnlocked = true;
+          saveState();
+          renderPasscodeSettings();
+          showPasscodeFeedback('Lock removed. The dashboard opens without a passcode.', 'ok');
+        });
+      }
+    }
+  }
+
+  function initPasscode() {
+    if (els.lockRoot) {
+      els.lockRoot.addEventListener('click', function (e) {
+        var keyEl = e.target.closest('[data-lock-key]');
+        if (!keyEl) return;
+        handleLockKey(keyEl.getAttribute('data-lock-key'));
+      });
+    }
+    renderPasscodeSettings();
+    renderLock();
+  }
+
   function initRetention() {
     if (!els.retentionRows) return;
     els.retentionRows.innerHTML = RETENTION_SECTIONS.map(function (section) {
@@ -4839,6 +5034,7 @@
   initBadge();
   initTheme();
   initRetention();
+  initPasscode();
   applyRetention();
   renderCmdBotOptions();
   renderCmd();
