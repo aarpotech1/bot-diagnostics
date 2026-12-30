@@ -18,6 +18,7 @@
     logChips: document.getElementById('log-chips'),
     logSearch: document.getElementById('log-search'),
     logConsole: document.getElementById('log-console'),
+    btnExportLogs: document.getElementById('btn-export-logs'),
     cmdBot: document.getElementById('cmd-bot'),
     cmdForm: document.getElementById('cmd-form'),
     cmdInput: document.getElementById('cmd-input'),
@@ -1556,7 +1557,46 @@
     }
   }
 
+  function exportLogsTxt() {
+    var bot = currentLogBot();
+    if (!bot) return;
+    var needle = logView.query.toLowerCase();
+    var lines = logView.entries.filter(function (entry) {
+      if (logView.level !== 'all' && entry.level !== logView.level) return false;
+      if (needle && entry.message.toLowerCase().indexOf(needle) === -1) return false;
+      return true;
+    });
+    if (!lines.length) {
+      alert('No log lines to export.');
+      return;
+    }
+    var text = lines.map(function (entry) {
+      return new Date(entry.time).toISOString() + ' [' + entry.level.toUpperCase() + '] ' + entry.message;
+    }).join('\n') + '\n';
+    try {
+      var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var slug = String(bot.name || 'bot').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'bot';
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = slug + '-logs-' + stamp + '.txt';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {
+      alert('Could not export logs.');
+    }
+  }
+
   function initLogs() {
+    if (els.btnExportLogs) {
+      els.btnExportLogs.addEventListener('click', exportLogsTxt);
+    }
     els.logBot.addEventListener('change', function () {
       selectLogBot(els.logBot.value || null);
     });

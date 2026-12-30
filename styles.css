@@ -2498,6 +2498,28 @@ body.wall-open {
   word-break: break-word;
 }
 
+.log-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.log-search-row .log-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.log-export-btn {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
