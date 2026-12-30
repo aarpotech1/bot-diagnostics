@@ -691,6 +691,7 @@
             '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
             '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
             '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
+            '<button class="text-btn" data-action="copy-json" data-id="' + bot.id + '">Copy JSON</button>' +
             '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
             '<button class="text-btn danger" data-action="delete" data-id="' + bot.id + '">Delete</button>' +
           '</div>' +
@@ -1207,6 +1208,44 @@
     });
   }
 
+  function fallbackCopyRaw(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyBotJson(bot, button) {
+    if (!bot) return;
+    var text = JSON.stringify(serializeBot(bot), null, 2);
+    function done(ok) {
+      if (!button) return;
+      button.textContent = ok ? 'Copied' : 'Copy failed';
+      setTimeout(function () {
+        if (button.parentNode) button.textContent = 'Copy JSON';
+      }, 1600);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        done(true);
+      }).catch(function () {
+        done(fallbackCopyRaw(text));
+      });
+    } else {
+      done(fallbackCopyRaw(text));
+    }
+  }
+
   function duplicateBot(bot) {
     var copy = serializeBot(bot);
     copy.id = uid();
@@ -1281,6 +1320,11 @@
     if (action === 'duplicate' && id) {
       var dupBot = findBot(id);
       if (dupBot) duplicateBot(dupBot);
+      return;
+    }
+    if (action === 'copy-json' && id) {
+      var jsonBot = findBot(id);
+      if (jsonBot) copyBotJson(jsonBot, target);
       return;
     }
     if (action === 'dismiss-toast' && id) {
@@ -2711,6 +2755,7 @@
               '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
               '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
               '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
+              '<button class="text-btn" data-action="copy-json" data-id="' + bot.id + '">Copy JSON</button>' +
               '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
             '</div>' +
           '</section>' +
