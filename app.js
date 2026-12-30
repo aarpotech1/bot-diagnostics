@@ -141,6 +141,7 @@
       eventsUrl: '',
       environment: environment || '',
       owner: '',
+      tags: [],
       alertWebhookUrl: '',
       runbook: '',
       token: '',
@@ -320,6 +321,7 @@
         if (typeof bot.owner !== 'string') bot.owner = '';
         if (typeof bot.alertWebhookUrl !== 'string') bot.alertWebhookUrl = '';
         if (typeof bot.runbook !== 'string') bot.runbook = '';
+        bot.tags = parseTagList(bot.tags);
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
         if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
         if (!Array.isArray(bot.maintenanceDays)) bot.maintenanceDays = [0, 1, 2, 3, 4, 5, 6];
@@ -345,6 +347,47 @@
     return String(value === null || value === undefined ? '' : value).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
+  }
+
+  function parseTagList(value) {
+    var raw = Array.isArray(value) ? value : String(value === null || value === undefined ? '' : value).split(',');
+    var out = [];
+    var seen = {};
+    raw.forEach(function (item) {
+      var tag = String(item === null || item === undefined ? '' : item).trim();
+      if (!tag) return;
+      if (tag.length > 24) tag = tag.slice(0, 24);
+      var key = tag.toLowerCase();
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(tag);
+    });
+    return out;
+  }
+
+  function botTags(bot) {
+    return bot && Array.isArray(bot.tags) ? bot.tags : [];
+  }
+
+  function botTagChipsHtml(bot) {
+    return botTags(bot).map(function (tag) {
+      return '<span class="tag-chip">' + esc(tag) + '</span>';
+    }).join('');
+  }
+
+  function allTags() {
+    var out = [];
+    var seen = {};
+    state.bots.forEach(function (bot) {
+      botTags(bot).forEach(function (tag) {
+        var key = tag.toLowerCase();
+        if (seen[key]) return;
+        seen[key] = true;
+        out.push(tag);
+      });
+    });
+    out.sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base' }); });
+    return out;
   }
 
   function delay(ms) {
@@ -931,6 +974,7 @@
 
   var selectedBots = {};
   var botSearchQuery = '';
+  var tagFilter = '';
   var bulkFeedbackTimer = null;
 
   function renderBulkBar() {
@@ -940,12 +984,19 @@
     state.bots.forEach(function (bot) {
       if (selectedBots[bot.id]) selectedCount++;
     });
+    var scopedBots = tagFilter
+      ? state.bots.filter(function (bot) { return botHasTag(bot, tagFilter); })
+      : state.bots;
+    var scopedSelected = 0;
+    scopedBots.forEach(function (bot) {
+      if (selectedBots[bot.id]) scopedSelected++;
+    });
     if (els.bulkCount) els.bulkCount.textContent = selectedCount + ' selected';
     var bar = document.getElementById('bulk-bar');
     if (bar) bar.style.display = total ? '' : 'none';
-    els.bulkSelectAll.checked = total > 0 && selectedCount === total;
-    els.bulkSelectAll.indeterminate = selectedCount > 0 && selectedCount < total;
-    els.bulkSelectAll.disabled = total === 0;
+    els.bulkSelectAll.checked = scopedBots.length > 0 && scopedSelected === scopedBots.length;
+    els.bulkSelectAll.indeterminate = scopedSelected > 0 && scopedSelected < scopedBots.length;
+    els.bulkSelectAll.disabled = scopedBots.length === 0;
     if (els.bulkCheck) els.bulkCheck.disabled = selectedCount === 0;
     if (els.bulkMute) els.bulkMute.disabled = selectedCount === 0;
     if (els.bulkUnmute) els.bulkUnmute.disabled = selectedCount === 0;
@@ -1002,25 +1053,60 @@
     '</div>';
   }
 
+  function renderTagFilter() {
+    var row = document.getElementById('tag-filter-row');
+    if (!row) return;
+    var tags = allTags();
+    if (!tags.length) {
+      row.hidden = true;
+      row.innerHTML = '';
+      return;
+    }
+    if (tagFilter && tags.indexOf(tagFilter) === -1) tagFilter = '';
+    row.hidden = false;
+    var html = '<span class="tag-filter-label">Tags</span>';
+    html += '<button class="tag-filter-chip' + (!tagFilter ? ' active' : '') + '" type="button" data-action="tag-filter" data-tag="">All</button>';
+    html += tags.map(function (tag) {
+      var active = tagFilter && tag.toLowerCase() === tagFilter.toLowerCase();
+      return '<button class="tag-filter-chip' + (active ? ' active' : '') + '" type="button" data-action="tag-filter" data-tag="' + esc(tag) + '">' + esc(tag) + '</button>';
+    }).join('');
+    if (tagFilter) {
+      html += '<button class="text-btn tag-select-all" type="button" data-action="tag-select-all" data-tag="' + esc(tagFilter) + '">Select all with this tag</button>';
+    }
+    row.innerHTML = html;
+  }
+
+  function botHasTag(bot, tag) {
+    if (!tag) return true;
+    var key = tag.toLowerCase();
+    return botTags(bot).some(function (t) { return t.toLowerCase() === key; });
+  }
+
   function renderBots() {
     Object.keys(selectedBots).forEach(function (id) {
       if (!findBot(id)) delete selectedBots[id];
     });
+    renderTagFilter();
     if (!state.bots.length) {
       els.botList.innerHTML = '<div class="empty">No bots yet. Add a bot to start checking its health.</div>';
       return;
     }
     var query = botSearchQuery.trim().toLowerCase();
-    var visibleBots = !query ? state.bots : state.bots.filter(function (bot) {
+    var visibleBots = state.bots.filter(function (bot) {
+      if (tagFilter && !botHasTag(bot, tagFilter)) return false;
+      if (!query) return true;
       var haystack = [
         bot.name || '',
         bot.environment || '',
+        botTags(bot).join(' '),
         bot.simulated ? 'simulated' : buildCheckUrl(bot)
       ].join('\n').toLowerCase();
       return haystack.indexOf(query) !== -1;
     });
     if (!visibleBots.length) {
-      els.botList.innerHTML = '<div class="empty">No bots match "' + esc(botSearchQuery.trim()) + '".</div>';
+      els.botList.innerHTML = '<div class="empty">' + (query
+        ? 'No bots match "' + esc(botSearchQuery.trim()) + '".'
+        : 'No bots with the tag "' + esc(tagFilter) + '".') + '</div>';
       return;
     }
     els.botList.innerHTML = visibleBots.map(function (bot) {
@@ -1057,6 +1143,7 @@
                 '<div class="bot-name">' + esc(bot.name) + '</div>' +
                 '<div class="bot-endpoint">' + endpointLabel + '</div>' +
                 (bot.owner ? '<div class="bot-owner">Owner: ' + esc(bot.owner) + '</div>' : '') +
+                (botTags(bot).length ? '<div class="tag-chips">' + botTagChipsHtml(bot) + '</div>' : '') +
               '</div>' +
             '</div>' +
             '<span class="bot-top-right">' +
@@ -1545,6 +1632,7 @@
         eventsUrl: '',
         environment: env,
         owner: '',
+        tags: [],
         alertWebhookUrl: '',
         runbook: '',
         token: '',
@@ -1673,6 +1761,11 @@
           '<div class="field">' +
             '<label for="f-owner">Owner / contact (optional)</label>' +
             '<input id="f-owner" name="owner" placeholder="Alex" value="' + esc(b.owner || '') + '">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-tags">Tags (optional, comma separated)</label>' +
+            '<input id="f-tags" name="tags" placeholder="payments, critical, on-call" value="' + esc(botTags(b).join(', ')) + '">' +
+            '<span class="hint">Tags are free-form labels for filtering and selecting bots in bulk.</span>' +
           '</div>' +
           '<div class="field">' +
             '<label for="f-endpoint">Base URL</label>' +
@@ -1849,6 +1942,7 @@
       var healthJsonValue = ((document.getElementById('f-json-value') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
+      var tags = parseTagList((document.getElementById('f-tags') || {}).value || '');
       var runbook = ((document.getElementById('f-runbook') || {}).value || '').trim();
       var maintStart = ((document.getElementById('f-maint-start') || {}).value || '').trim();
       var maintEnd = ((document.getElementById('f-maint-end') || {}).value || '').trim();
@@ -1891,6 +1985,7 @@
         bot.responseBudgetMs = responseBudgetMs;
         bot.environment = environment;
         bot.owner = owner;
+        bot.tags = tags;
         bot.runbook = runbook;
         bot.maintenanceStart = maintStart;
         bot.maintenanceEnd = maintEnd;
@@ -1916,6 +2011,7 @@
           eventsUrl: eventsUrl,
           environment: environment,
           owner: owner,
+          tags: tags,
           alertWebhookUrl: alertWebhook,
           runbook: runbook,
           token: token,
@@ -2214,6 +2310,29 @@
     if (action === 'copy-summary' && id) {
       var summaryBot = findBot(id);
       if (summaryBot) copyBotSummary(summaryBot, target);
+      return;
+    }
+    if (action === 'tag-filter') {
+      var tagValue = target.getAttribute('data-tag') || '';
+      tagFilter = tagValue && tagFilter.toLowerCase() === tagValue.toLowerCase() ? '' : tagValue;
+      renderBots();
+      renderBulkBar();
+      return;
+    }
+    if (action === 'tag-select-all') {
+      var selectTag = target.getAttribute('data-tag') || tagFilter;
+      if (!selectTag) return;
+      var matched = 0;
+      state.bots.forEach(function (bot) {
+        if (botHasTag(bot, selectTag)) {
+          selectedBots[bot.id] = true;
+          matched++;
+        }
+      });
+      saveState();
+      renderBots();
+      renderBulkBar();
+      showBulkFeedback('Selected ' + matched + (matched === 1 ? ' bot' : ' bots') + ' tagged "' + selectTag + '".');
       return;
     }
     if (action === 'apply-log-filter' && id) {
@@ -4120,6 +4239,7 @@
                   '<div class="bot-name">' + esc(bot.name) + '</div>' +
                   '<div class="bot-endpoint">' + endpointLabel + '</div>' +
                   (bot.owner ? '<div class="bot-owner">Owner: ' + esc(bot.owner) + '</div>' : '') +
+                  (botTags(bot).length ? '<div class="tag-chips">' + botTagChipsHtml(bot) + '</div>' : '') +
                 '</div>' +
               '</div>' +
               '<span class="bot-top-right">' +
@@ -4882,6 +5002,7 @@
       commandUrl: bot.commandUrl || '',
       eventsUrl: bot.eventsUrl || '',
       environment: typeof bot.environment === 'string' ? bot.environment : '',
+      tags: parseTagList(bot.tags),
       owner: typeof bot.owner === 'string' ? bot.owner : '',
       alertWebhookUrl: typeof bot.alertWebhookUrl === 'string' ? bot.alertWebhookUrl : '',
       runbook: typeof bot.runbook === 'string' ? bot.runbook : '',
@@ -5154,6 +5275,7 @@
       renderDigestStatus();
       selectedBots = {};
       botSearchQuery = '';
+      tagFilter = '';
       if (els.botSearch) els.botSearch.value = '';
       if (els.botSearchClear) els.botSearchClear.hidden = true;
       render();
@@ -5683,9 +5805,17 @@
     if (!els.bulkSelectAll) return;
     els.bulkSelectAll.addEventListener('change', function () {
       if (els.bulkSelectAll.checked) {
-        state.bots.forEach(function (bot) { selectedBots[bot.id] = true; });
+        state.bots.forEach(function (bot) {
+          if (!tagFilter || botHasTag(bot, tagFilter)) selectedBots[bot.id] = true;
+        });
       } else {
-        selectedBots = {};
+        if (tagFilter) {
+          state.bots.forEach(function (bot) {
+            if (botHasTag(bot, tagFilter)) delete selectedBots[bot.id];
+          });
+        } else {
+          selectedBots = {};
+        }
       }
       renderBots();
       renderBulkBar();
