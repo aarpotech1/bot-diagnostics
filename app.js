@@ -53,6 +53,8 @@
     btnReport: document.getElementById('btn-report'),
     alertLogRoot: document.getElementById('alertlog-root'),
     btnAlerts: document.getElementById('btn-alerts'),
+    wallRoot: document.getElementById('wall-root'),
+    btnWall: document.getElementById('btn-wall'),
     envFilter: document.getElementById('env-filter'),
     forwardUrl: document.getElementById('forward-url'),
     forwardSave: document.getElementById('forward-save'),
@@ -827,6 +829,7 @@
     renderDetail();
     if (reportView.open) renderReport();
     if (alertLogView.open) renderAlertLog();
+    if (wallView.open) renderWall();
   }
 
   function openModal(bot) {
@@ -2868,6 +2871,7 @@
       detailView.botId = null;
       closeReport();
       closeAlertLog();
+      closeWall();
       forwardView.lastStatus = null;
       renderForwardStatus();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
@@ -3176,6 +3180,72 @@
     }
   }
 
+  /* Full-screen status wall */
+  var wallView = { open: false };
+
+  function openWall() {
+    wallView.open = true;
+    renderWall();
+  }
+
+  function closeWall() {
+    wallView.open = false;
+    if (els.wallRoot) els.wallRoot.innerHTML = '';
+    document.body.classList.remove('wall-open');
+  }
+
+  function renderWall() {
+    if (!wallView.open) return;
+    var tiles;
+    if (!state.bots.length) {
+      tiles = '<div class="wall-empty">No bots configured.</div>';
+    } else {
+      tiles = state.bots.map(function (bot) {
+        var alerts = botAlerts(bot);
+        var flagged = alerts.length > 0;
+        var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+        var flagHtml = flagged
+          ? '<span class="wall-flag">Alert: ' + esc(alerts[0].label) + '</span>'
+          : '';
+        var metaParts = [];
+        if (bot.environment) metaParts.push(esc(bot.environment));
+        metaParts.push('Heartbeat ' + timeAgo(bot.lastCheck));
+        return (
+          '<div class="wall-tile ' + bot.status + (flagged ? ' flagged' : '') + '">' +
+            '<div class="wall-tile-head">' +
+              '<span class="wall-dot ' + bot.status + '"></span>' +
+              '<span class="wall-name">' + esc(bot.name) + '</span>' +
+            '</div>' +
+            '<div class="wall-status">' + esc(bot.status) + '</div>' +
+            '<div class="wall-latency">' + latency + '</div>' +
+            flagHtml +
+            '<div class="wall-meta">' + metaParts.join(' · ') + '</div>' +
+          '</div>'
+        );
+      }).join('');
+    }
+    els.wallRoot.innerHTML =
+      '<div class="wall-screen">' +
+        '<header class="wall-bar">' +
+          '<div class="wall-title">Fleet status wall</div>' +
+          '<button class="wall-exit" type="button" data-action="close-wall">Exit</button>' +
+        '</header>' +
+        '<div class="wall-grid">' + tiles + '</div>' +
+      '</div>';
+    document.body.classList.add('wall-open');
+  }
+
+  function initWall() {
+    if (els.btnWall) els.btnWall.addEventListener('click', openWall);
+    if (els.wallRoot) {
+      els.wallRoot.addEventListener('click', function (e) {
+        var target = e.target.closest('[data-action]');
+        if (!target) return;
+        if (target.getAttribute('data-action') === 'close-wall') closeWall();
+      });
+    }
+  }
+
   function initBotSearch() {
     if (!els.botSearch) return;
     els.botSearch.addEventListener('input', function () {
@@ -3207,6 +3277,7 @@
   initBulkActions();
   initBotSearch();
   initAlertLog();
+  initWall();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
