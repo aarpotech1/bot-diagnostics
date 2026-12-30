@@ -53,6 +53,23 @@
       <div class="console" id="log-console"></div>
     </section>
 
+    <section class="panel cmd-panel">
+      <div class="panel-head">
+        <h2>Command tester</h2>
+        <select id="cmd-bot" aria-label="Bot"></select>
+      </div>
+      <form class="cmd-form" id="cmd-form">
+        <input id="cmd-input" placeholder="Type a command or message…" autocomplete="off" required>
+        <button class="primary" id="cmd-send" type="submit">Send</button>
+      </form>
+      <div id="cmd-result"></div>
+      <div class="cmd-history-head">
+        <span>Recent tests</span>
+        <button class="ghost" id="cmd-clear" type="button">Clear</button>
+      </div>
+      <div id="cmd-history" class="cmd-history"></div>
+    </section>
+
     <section class="panel">
       <div class="panel-head">
         <h2>Status history</h2>

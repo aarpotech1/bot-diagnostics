@@ -16,7 +16,14 @@
     logPause: document.getElementById('log-pause'),
     logChips: document.getElementById('log-chips'),
     logSearch: document.getElementById('log-search'),
-    logConsole: document.getElementById('log-console')
+    logConsole: document.getElementById('log-console'),
+    cmdBot: document.getElementById('cmd-bot'),
+    cmdForm: document.getElementById('cmd-form'),
+    cmdInput: document.getElementById('cmd-input'),
+    cmdSend: document.getElementById('cmd-send'),
+    cmdResult: document.getElementById('cmd-result'),
+    cmdHistory: document.getElementById('cmd-history'),
+    cmdClear: document.getElementById('cmd-clear')
   };
 
   var state = loadState();
@@ -32,6 +39,7 @@
       name: name,
       endpoint: endpoint,
       logsUrl: '',
+      commandUrl: '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -52,6 +60,7 @@
         makeDemoBot('Alerts Bot', 'demo://alerts', 0.65)
       ],
       events: [],
+      tests: [],
       autoCheck: true
     };
   }
@@ -63,6 +72,7 @@
       var parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.bots)) return defaultState();
       if (!Array.isArray(parsed.events)) parsed.events = [];
+      if (!Array.isArray(parsed.tests)) parsed.tests = [];
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       return parsed;
     } catch (e) {
@@ -309,6 +319,11 @@
       renderLogBotOptions();
       renderLogConsole();
     }
+    if (cmdView.botId && !findBot(cmdView.botId)) {
+      cmdView.botId = state.bots.length ? state.bots[0].id : null;
+    }
+    renderCmdBotOptions();
+    renderCmd();
   }
 
   function openModal(bot) {
@@ -331,6 +346,10 @@
             '<input id="f-logsUrl" name="logsUrl" placeholder="https://mybot.example.com/logs" value="' + esc(b.logsUrl || '') + '">' +
           '</div>' +
           '<div class="field">' +
+            '<label for="f-commandUrl">Command endpoint URL (optional)</label>' +
+            '<input id="f-commandUrl" name="commandUrl" placeholder="https://mybot.example.com/command" value="' + esc(b.commandUrl || '') + '">' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="f-token">Bearer token (optional)</label>' +
             '<input id="f-token" name="token" type="password" placeholder="Token for the health endpoint" value="' + esc(b.token) + '">' +
           '</div>' +
@@ -347,12 +366,14 @@
       var name = form.name.value.trim();
       var endpoint = form.endpoint.value.trim();
       var logsUrl = form.logsUrl.value.trim();
+      var commandUrl = form.commandUrl.value.trim();
       var token = form.token.value.trim();
       if (!name) return;
       if (editing) {
         bot.name = name;
         bot.token = token;
         bot.logsUrl = logsUrl;
+        bot.commandUrl = commandUrl;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -368,6 +389,7 @@
           name: name,
           endpoint: endpoint || 'simulated://' + name.toLowerCase().replace(/\s+/g, '-'),
           logsUrl: logsUrl,
+          commandUrl: commandUrl,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -728,8 +750,209 @@
     setInterval(logTick, 900);
   }
 
+  /* Command and message tester */
+  var cmdView = {
+    botId: null,
+    sending: false
+  };
+
+  function currentCmdBot() {
+    if (!cmdView.botId) return null;
+    return findBot(cmdView.botId);
+  }
+
+  function simulateCommand(text) {
+    var lower = text.toLowerCase();
+    var r = Math.random();
+    if (r < 0.12 || lower.indexOf('fail') !== -1 || lower.indexOf('error') !== -1) {
+      return { ok: false, error: 'Simulated error: the bot failed to handle the command', response: '' };
+    }
+    if (lower.indexOf('/ping') === 0) return { ok: true, response: 'pong' };
+    if (lower.indexOf('/status') === 0) return { ok: true, response: 'status: online\nuptime: 2d 4h\nqueue: 0 pending' };
+    if (lower.indexOf('/help') === 0) return { ok: true, response: 'commands: /ping /status /help /echo <text>' };
+    if (lower.indexOf('/echo ') === 0) return { ok: true, response: text.slice(6) };
+    return { ok: true, response: 'Received: ' + text };
+  }
+
+  async function runCommandTest(bot, text) {
+    var start = performance.now();
+    if (bot.simulated) {
+      await delay(80 + Math.random() * 320);
+      var sim = simulateCommand(text);
+      return {
+        ok: sim.ok,
+        response: sim.response || '',
+        error: sim.error || null,
+        httpStatus: sim.ok ? 200 : 500,
+        duration: Math.round(performance.now() - start)
+      };
+    }
+    if (!bot.commandUrl) {
+      return {
+        ok: false,
+        response: '',
+        error: 'No command endpoint set for this bot. Use Edit bot to add one.',
+        httpStatus: null,
+        duration: Math.round(performance.now() - start)
+      };
+    }
+    try {
+      var headers = { 'Content-Type': 'application/json' };
+      if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+      var res = await fetch(bot.commandUrl, {
+        method: 'POST',
+        headers: headers,
+        mode: 'cors',
+        cache: 'no-store',
+        body: JSON.stringify({ command: text })
+      });
+      var body = await res.text();
+      var duration = Math.round(performance.now() - start);
+      if (!res.ok) {
+        return {
+          ok: false,
+          response: body,
+          error: 'HTTP ' + res.status + (res.statusText ? ' ' + res.statusText : ''),
+          httpStatus: res.status,
+          duration: duration
+        };
+      }
+      return { ok: true, response: body, error: null, httpStatus: res.status, duration: duration };
+    } catch (err) {
+      return {
+        ok: false,
+        response: '',
+        error: err && err.message ? err.message : 'Request failed',
+        httpStatus: null,
+        duration: Math.round(performance.now() - start)
+      };
+    }
+  }
+
+  async function sendCommand() {
+    if (cmdView.sending) return;
+    var bot = currentCmdBot();
+    if (!bot) return;
+    var text = els.cmdInput.value.trim();
+    if (!text) return;
+    cmdView.sending = true;
+    els.cmdSend.disabled = true;
+    els.cmdSend.textContent = 'Sending…';
+    var result = await runCommandTest(bot, text);
+    var entry = {
+      id: uid(),
+      botId: bot.id,
+      botName: bot.name,
+      text: text,
+      ok: result.ok,
+      response: result.response || '',
+      error: result.error || null,
+      httpStatus: result.httpStatus === undefined ? null : result.httpStatus,
+      duration: result.duration,
+      time: Date.now()
+    };
+    state.tests.unshift(entry);
+    if (state.tests.length > 50) state.tests.length = 50;
+    saveState();
+    cmdView.sending = false;
+    els.cmdSend.disabled = false;
+    els.cmdSend.textContent = 'Send';
+    els.cmdInput.value = '';
+    renderCmd();
+  }
+
+  function renderCmdBotOptions() {
+    if (!state.bots.length) {
+      els.cmdBot.innerHTML = '<option value="">No bots</option>';
+      els.cmdBot.disabled = true;
+      return;
+    }
+    els.cmdBot.disabled = false;
+    var selected = cmdView.botId || state.bots[0].id;
+    els.cmdBot.innerHTML = state.bots.map(function (bot) {
+      return '<option value="' + esc(bot.id) + '">' + esc(bot.name) + '</option>';
+    }).join('');
+    els.cmdBot.value = selected;
+  }
+
+  function renderCmd() {
+    var bot = currentCmdBot();
+    els.cmdBot.value = cmdView.botId || (state.bots[0] ? state.bots[0].id : '');
+
+    if (!bot) {
+      els.cmdResult.innerHTML = '<div class="cmd-empty">Add a bot to test commands.</div>';
+      els.cmdHistory.innerHTML = '<div class="cmd-empty">No tests yet.</div>';
+      return;
+    }
+
+    var botTests = state.tests.filter(function (t) { return t.botId === bot.id; });
+
+    if (!botTests.length) {
+      els.cmdResult.innerHTML = '<div class="cmd-empty">Send a command or message to test how this bot responds.</div>';
+    } else {
+      var latest = botTests[0];
+      var meta = 'Round trip: ' + latest.duration + ' ms';
+      if (latest.httpStatus !== null && latest.httpStatus !== undefined) meta += ' · HTTP ' + latest.httpStatus;
+      var output = '';
+      if (latest.ok) {
+        output = latest.response ? esc(latest.response) : '(empty response)';
+      } else {
+        if (latest.error) output += 'Error: ' + esc(latest.error);
+        if (latest.response) output += (output ? '\n\n' : '') + esc(latest.response);
+      }
+      els.cmdResult.innerHTML =
+        '<div class="cmd-result-card ' + (latest.ok ? 'ok' : 'fail') + '">' +
+          '<div class="cmd-result-top">' +
+            '<span class="cmd-result-status">' + (latest.ok ? 'Success' : 'Failed') + '</span>' +
+            '<span>' + meta + '</span>' +
+          '</div>' +
+          '<pre class="cmd-output">' + output + '</pre>' +
+        '</div>';
+    }
+
+    if (!botTests.length) {
+      els.cmdHistory.innerHTML = '<div class="cmd-empty">No tests yet.</div>';
+      return;
+    }
+    els.cmdHistory.innerHTML = botTests.slice(0, 20).map(function (t) {
+      var preview = t.ok ? (t.response || '(empty response)') : (t.error || 'Request failed');
+      return (
+        '<div class="cmd-history-item ' + (t.ok ? 'ok' : 'fail') + '">' +
+          '<div class="cmd-history-top">' +
+            '<span class="history-time">' + formatClock(t.time) + '</span>' +
+            '<span>' + t.duration + ' ms</span>' +
+            (t.httpStatus !== null && t.httpStatus !== undefined ? '<span>HTTP ' + t.httpStatus + '</span>' : '') +
+          '</div>' +
+          '<div class="cmd-history-command">' + esc(t.text) + '</div>' +
+          '<div class="cmd-history-response' + (t.ok ? '' : ' fail') + '">' + esc(preview) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function initCommandTester() {
+    els.cmdBot.addEventListener('change', function () {
+      cmdView.botId = els.cmdBot.value || null;
+      renderCmd();
+    });
+    els.cmdForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      sendCommand();
+    });
+    els.cmdClear.addEventListener('click', function () {
+      if (!cmdView.botId) return;
+      state.tests = state.tests.filter(function (t) { return t.botId !== cmdView.botId; });
+      saveState();
+      renderCmd();
+    });
+    if (state.bots.length) cmdView.botId = state.bots[0].id;
+  }
+
   render();
   initLogs();
+  initCommandTester();
+  renderCmdBotOptions();
+  renderCmd();
   setupAutoCheck();
   checkAll();
   setInterval(render, 10000);
