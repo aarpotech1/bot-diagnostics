@@ -68,6 +68,8 @@
       id: uid(),
       name: name,
       endpoint: endpoint,
+      checkPath: '',
+      checkQuery: '',
       logsUrl: '',
       commandUrl: '',
       eventsUrl: '',
@@ -152,6 +154,8 @@
         }).slice(-20);
         if (bot.checkMethod !== 'GET' && bot.checkMethod !== 'HEAD' && bot.checkMethod !== 'POST') bot.checkMethod = 'GET';
         if (typeof bot.checkHeaders !== 'string') bot.checkHeaders = '';
+        if (typeof bot.checkPath !== 'string') bot.checkPath = '';
+        if (typeof bot.checkQuery !== 'string') bot.checkQuery = '';
         if (typeof bot.expectedStatus !== 'number' || bot.expectedStatus < 100 || bot.expectedStatus > 599) bot.expectedStatus = 200;
         if (typeof bot.environment !== 'string') bot.environment = '';
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
@@ -307,6 +311,32 @@
     }
   }
 
+  function buildCheckUrlParts(base, path, query) {
+    var url = String(base || '').trim();
+    var p = String(path || '').trim();
+    var q = String(query || '').trim();
+    if (!url) return '';
+    if (p) {
+      if (/^https?:\/\//i.test(p)) {
+        url = p;
+      } else if (p.charAt(0) === '?') {
+        url = url.replace(/\/+$/, '') + p;
+        p = '';
+      } else {
+        url = url.replace(/\/+$/, '') + (p.charAt(0) === '/' ? p : '/' + p);
+      }
+    }
+    if (q) {
+      q = q.replace(/^[?&]+/, '');
+      if (q) url += (url.indexOf('?') === -1 ? '?' : '&') + q;
+    }
+    return url;
+  }
+
+  function buildCheckUrl(bot) {
+    return buildCheckUrlParts(bot.endpoint, bot.checkPath, bot.checkQuery);
+  }
+
   function parseCustomHeaders(text) {
     var headers = {};
     String(text || '').split(/\r?\n/).forEach(function (line) {
@@ -338,8 +368,9 @@
     if (bot.token && !hasHeader(headers, 'authorization')) {
       headers.Authorization = 'Bearer ' + bot.token;
     }
+    var targetUrl = buildCheckUrl(bot);
     try {
-      var res = await fetch(bot.endpoint, {
+      var res = await fetch(targetUrl, {
         method: method,
         headers: headers,
         mode: 'cors',
@@ -356,7 +387,7 @@
       // CORS or network failure: try an opaque request to distinguish
       // "blocked by CORS" from "endpoint is down".
       try {
-        var res2 = await fetch(bot.endpoint, {
+        var res2 = await fetch(targetUrl, {
           method: method,
           mode: 'no-cors',
           cache: 'no-store',
@@ -515,7 +546,7 @@
     els.botList.innerHTML = state.bots.map(function (bot) {
       var alerts = botAlerts(bot);
       var flagged = alerts.length > 0;
-      var endpointLabel = bot.simulated ? 'Simulated bot' : esc(bot.endpoint);
+      var endpointLabel = bot.simulated ? 'Simulated bot' : esc(buildCheckUrl(bot));
       var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
       var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
       var errorLine = bot.error && bot.status !== 'online'
@@ -795,8 +826,21 @@
             '</datalist>' +
           '</div>' +
           '<div class="field">' +
-            '<label for="f-endpoint">Health endpoint URL</label>' +
-            '<input id="f-endpoint" name="endpoint" placeholder="https://mybot.example.com/health" value="' + esc(b.endpoint) + '">' +
+            '<label for="f-endpoint">Base URL</label>' +
+            '<input id="f-endpoint" name="endpoint" placeholder="https://mybot.example.com" value="' + esc(b.endpoint) + '">' +
+          '</div>' +
+          '<div class="field-row two">' +
+            '<div class="field">' +
+              '<label for="f-check-path">Path</label>' +
+              '<input id="f-check-path" name="checkPath" placeholder="/health" value="' + esc(b.checkPath || '') + '">' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-check-query">Query string</label>' +
+              '<input id="f-check-query" name="checkQuery" placeholder="format=json&amp;verbose=1" value="' + esc(b.checkQuery || '') + '">' +
+            '</div>' +
+          '</div>' +
+          '<div class="field">' +
+            '<div class="url-preview" id="f-url-preview"></div>' +
           '</div>' +
           '<div class="field">' +
             '<label for="f-logsUrl">Logs endpoint URL (optional)</label>' +
@@ -872,6 +916,8 @@
       e.preventDefault();
       var name = form.name.value.trim();
       var endpoint = form.endpoint.value.trim();
+      var checkPath = ((document.getElementById('f-check-path') || {}).value || '').trim();
+      var checkQuery = ((document.getElementById('f-check-query') || {}).value || '').trim();
       var logsUrl = form.logsUrl.value.trim();
       var commandUrl = form.commandUrl.value.trim();
       var eventsUrl = form.eventsUrl.value.trim();
@@ -899,6 +945,8 @@
       if (editing) {
         bot.name = name;
         bot.token = token;
+        bot.checkPath = checkPath;
+        bot.checkQuery = checkQuery;
         bot.logsUrl = logsUrl;
         bot.commandUrl = commandUrl;
         bot.eventsUrl = eventsUrl;
@@ -926,6 +974,8 @@
           id: uid(),
           name: name,
           endpoint: endpoint || 'simulated://' + name.toLowerCase().replace(/\s+/g, '-'),
+          checkPath: checkPath,
+          checkQuery: checkQuery,
           logsUrl: logsUrl,
           commandUrl: commandUrl,
           eventsUrl: eventsUrl,
@@ -959,6 +1009,24 @@
       closeModal();
       render();
     });
+    var endpointEl = document.getElementById('f-endpoint');
+    var pathEl = document.getElementById('f-check-path');
+    var queryEl = document.getElementById('f-check-query');
+    var previewEl = document.getElementById('f-url-preview');
+    function updateUrlPreview() {
+      if (!previewEl) return;
+      var built = buildCheckUrlParts(
+        endpointEl ? endpointEl.value : '',
+        pathEl ? pathEl.value : '',
+        queryEl ? queryEl.value : ''
+      );
+      previewEl.innerHTML = '<span class="url-preview-label">Full request URL</span>' +
+        esc(built || '(no URL — simulated bot)');
+    }
+    [endpointEl, pathEl, queryEl].forEach(function (el) {
+      if (el) el.addEventListener('input', updateUrlPreview);
+    });
+    updateUrlPreview();
     var nameInput = document.getElementById('f-name');
     if (nameInput) nameInput.focus();
   }
@@ -2224,7 +2292,7 @@
         return '<span class="alert-badge ' + alert.type + '">' + esc(alert.label) + '</span>';
       }).join('') + '</div>';
     }
-    var endpointLabel = bot.simulated ? 'Simulated bot' : esc(bot.endpoint);
+    var endpointLabel = bot.simulated ? 'Simulated bot' : esc(buildCheckUrl(bot));
     var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
     var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
 
@@ -2605,6 +2673,8 @@
       id: bot.id,
       name: bot.name,
       endpoint: bot.endpoint,
+      checkPath: typeof bot.checkPath === 'string' ? bot.checkPath : '',
+      checkQuery: typeof bot.checkQuery === 'string' ? bot.checkQuery : '',
       logsUrl: bot.logsUrl || '',
       commandUrl: bot.commandUrl || '',
       eventsUrl: bot.eventsUrl || '',
