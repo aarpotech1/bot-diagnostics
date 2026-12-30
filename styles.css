@@ -1443,6 +1443,27 @@ body.detail-open {
 .latency-spike { fill: #f59e0b; }
 .latency-last { fill: #4f8cff; }
 
+.uptime-chart-wrap { margin-top: 8px; }
+
+.uptime-chart .uptime-bar { cursor: pointer; }
+.uptime-bar.ok { fill: #34c07a; }
+.uptime-bar.low { fill: #e05449; }
+.uptime-bar.selected { stroke: var(--text); stroke-width: 1.2; }
+.uptime-bar-empty { fill: currentColor; opacity: 0.16; }
+
+.uptime-readout {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.uptime-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--muted);
+  padding-top: 2px;
+}
+
 :root[data-theme="dark"] .latency-limit-label { fill: #fbbf24; }
 
 .webhook-composer {

@@ -301,6 +301,10 @@
         if (bot.snoozedUntil && bot.snoozedUntil < Date.now()) bot.snoozedUntil = 0;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
         if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
+        if (!Array.isArray(bot.uptimeDays)) bot.uptimeDays = [];
+        bot.uptimeDays = bot.uptimeDays.filter(function (row) {
+          return row && typeof row.d === 'string' && typeof row.total === 'number' && typeof row.ok === 'number';
+        }).slice(-14);
         if (!Array.isArray(bot.checkResults)) bot.checkResults = [];
         bot.checkResults = bot.checkResults.filter(function (r) {
           return r && typeof r.ok === 'boolean';
@@ -454,6 +458,35 @@
     }
   }
 
+  function dayKey(ts) {
+    var d = new Date(ts);
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    return d.getFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (day < 10 ? '0' : '') + day;
+  }
+
+  function recordDailyCheck(bot, ok, ts) {
+    if (!Array.isArray(bot.uptimeDays)) bot.uptimeDays = [];
+    var key = dayKey(ts);
+    var entry = null;
+    for (var i = bot.uptimeDays.length - 1; i >= 0; i--) {
+      if (bot.uptimeDays[i] && bot.uptimeDays[i].d === key) {
+        entry = bot.uptimeDays[i];
+        break;
+      }
+    }
+    if (!entry) {
+      entry = { d: key, ok: 0, total: 0 };
+      bot.uptimeDays.push(entry);
+    }
+    entry.total++;
+    if (ok) entry.ok++;
+    if (bot.uptimeDays.length > 14) {
+      bot.uptimeDays.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+      bot.uptimeDays = bot.uptimeDays.slice(-14);
+    }
+  }
+
   function applyResult(bot, result) {
     var prev = bot.status;
     bot.lastCheck = Date.now();
@@ -462,6 +495,7 @@
     if (bot.checkResults.length > 20) {
       bot.checkResults.splice(0, bot.checkResults.length - 20);
     }
+    recordDailyCheck(bot, !!result.ok, Date.now());
     if (result.ok) {
       bot.status = 'online';
       bot.latency = result.latency;
@@ -1527,6 +1561,7 @@
         onlineSince: null,
         latencyHistory: [],
         checkResults: [],
+        uptimeDays: [],
         intervalSec: 30,
         latencyThresholdMs: 300,
         missedHeartbeats: 2,
@@ -2088,6 +2123,7 @@
     copy.onlineSince = null;
     copy.latencyHistory = [];
     copy.checkResults = [];
+    copy.uptimeDays = [];
     state.bots.push(copy);
     saveState();
     render();
@@ -3839,6 +3875,92 @@
     '</div>';
   }
 
+  function uptimeHistoryDays(bot) {
+    var out = [];
+    var byKey = {};
+    var rows = Array.isArray(bot.uptimeDays) ? bot.uptimeDays : [];
+    rows.forEach(function (row) {
+      if (!row || typeof row.d !== 'string' || !row.total) return;
+      byKey[row.d] = row;
+    });
+    var now = new Date();
+    for (var back = 13; back >= 0; back--) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+      var key = dayKey(d.getTime());
+      var row = byKey[key];
+      out.push({
+        key: key,
+        date: d,
+        total: row ? row.total : 0,
+        pct: row && row.total ? Math.round((row.ok / row.total) * 100) : null
+      });
+    }
+    return out;
+  }
+
+  var detailUptimeDay = null;
+
+  function renderUptimeChart(bot) {
+    var days = uptimeHistoryDays(bot);
+    var threshold = typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100
+      ? bot.uptimeThreshold
+      : 95;
+    var withData = days.filter(function (d) { return d.pct !== null; });
+    if (!withData.length) {
+      return '<div class="latency-chart-wrap uptime-chart-wrap">' +
+        '<div class="latency-chart-head"><strong>Daily uptime</strong><span>No data yet</span></div>' +
+        '<div class="latency-chart-empty">Daily uptime will be charted as health checks are recorded.</div>' +
+      '</div>';
+    }
+    var mostRecent = withData[withData.length - 1];
+    var selected = null;
+    if (detailUptimeDay) {
+      days.forEach(function (d) {
+        if (d.key === detailUptimeDay && d.pct !== null) selected = d;
+      });
+    }
+    var W = 300;
+    var slotW = W / days.length;
+    var barW = slotW - 4;
+    var top = 4;
+    var bottom = 84;
+    var bars = days.map(function (d, i) {
+      var x = (i * slotW + 2).toFixed(1);
+      if (d.pct === null) {
+        return '<rect class="uptime-bar-empty" x="' + x + '" y="' + (bottom - 2) + '" width="' + barW.toFixed(1) +
+          '" height="2" rx="1"/>';
+      }
+      var h = Math.max(2, (d.pct / 100) * (bottom - top));
+      var y = (bottom - h).toFixed(1);
+      var cls = d.pct < threshold ? 'low' : 'ok';
+      if (selected && selected.key === d.key) cls += ' selected';
+      return '<rect class="uptime-bar ' + cls + '" data-uptime-day="' + d.key + '" x="' + x + '" y="' + y +
+        '" width="' + barW.toFixed(1) + '" height="' + h.toFixed(1) + '" rx="2">' +
+        '<title>' + esc(uptimeDayLabel(d)) + '</title></rect>';
+    }).join('');
+    var readout = selected
+      ? '<span class="uptime-readout">' + esc(uptimeDayLabel(selected)) + '</span>'
+      : '<span>Last 14 days · today ' + mostRecent.pct + '%</span>';
+
+    return '<div class="latency-chart-wrap uptime-chart-wrap">' +
+      '<div class="latency-chart-head">' +
+        '<strong>Daily uptime</strong>' +
+        readout +
+      '</div>' +
+      '<svg class="latency-chart uptime-chart" viewBox="0 0 ' + W + ' 88" role="img" aria-label="Daily uptime for ' + esc(bot.name) + ' over the last 14 days">' +
+        '<line class="latency-base" x1="0" y1="' + bottom + '" x2="' + W + '" y2="' + bottom + '" stroke-width="1"/>' +
+        bars +
+      '</svg>' +
+      '<div class="uptime-chart-axis"><span>14 days ago</span><span>Today</span></div>' +
+    '</div>';
+  }
+
+  function uptimeDayLabel(day) {
+    var label = day.date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    if (day.pct === null) return label + ': no checks';
+    return label + ': ' + day.pct + '% uptime (' + day.total + (day.total === 1 ? ' check' : ' checks') + ')';
+  }
+
   function renderDetailActivityStrip(bot) {
     var items = [];
     state.events.forEach(function (ev) {
@@ -4016,6 +4138,7 @@
             renderCheckStrip(bot) +
             (bot.status === 'online' && bot.degraded ? '<div class="bot-error" style="color:#b45309">' + esc(bot.error || 'Degraded') + '</div>' : '') +
             renderLatencyChart(bot) +
+            renderUptimeChart(bot) +
             (bot.runbook
               ? '<div class="bot-runbook"><span class="bot-runbook-label">Runbook / note</span>' + esc(bot.runbook) + '</div>'
               : '') +
@@ -4072,11 +4195,19 @@
 
   function initDetail() {
     els.detailRoot.addEventListener('click', function (e) {
+      var bar = e.target.closest ? e.target.closest('[data-uptime-day]') : null;
+      if (bar) {
+        var key = bar.getAttribute('data-uptime-day');
+        detailUptimeDay = detailUptimeDay === key ? null : key;
+        renderDetail();
+        return;
+      }
       var target = e.target.closest('[data-action]');
       if (!target) return;
       var action = target.getAttribute('data-action');
       if (action === 'close-detail') {
         detailView.botId = null;
+        detailUptimeDay = null;
         renderDetail();
         return;
       }
@@ -4771,6 +4902,11 @@
         ? bot.latencyHistory.filter(function (p) {
             return p && typeof p.ms === 'number' && typeof p.t === 'number';
           }).slice(-60)
+        : [],
+      uptimeDays: Array.isArray(bot.uptimeDays)
+        ? bot.uptimeDays.filter(function (row) {
+            return row && typeof row.d === 'string' && typeof row.total === 'number' && typeof row.ok === 'number';
+          }).slice(-14)
         : [],
       checkResults: Array.isArray(bot.checkResults)
         ? bot.checkResults.filter(function (r) {
