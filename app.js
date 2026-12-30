@@ -64,6 +64,7 @@
     passcodeFeedback: document.getElementById('passcode-feedback'),
     lockRoot: document.getElementById('lock-root'),
     btnSearch: document.getElementById('btn-search'),
+    btnQuickAdd: document.getElementById('btn-quick-add'),
     btnShortcuts: document.getElementById('btn-shortcuts'),
     searchRoot: document.getElementById('search-root'),
     prettyJsonCmd: document.getElementById('pretty-json-cmd'),
@@ -1028,7 +1029,104 @@
     });
   }
 
+  function openQuickAddModal() {
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="quick-add-form">' +
+          '<h3>Quick add bot</h3>' +
+          '<div class="field">' +
+            '<label for="f-quick-url">Health endpoint URL</label>' +
+            '<input id="f-quick-url" name="quickUrl" type="url" placeholder="https://mybot.example.com/health" value="" required>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-quick-name">Name (optional)</label>' +
+            '<input id="f-quick-name" name="quickName" placeholder="Derived from the URL if blank" value="">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-quick-env">Environment (optional)</label>' +
+            '<input id="f-quick-env" name="quickEnv" placeholder="production, staging, dev" value="">' +
+          '</div>' +
+          '<p class="hint">Created with default thresholds (30s checks, 300 ms limit, 2 retries) and checked right away.</p>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Add and check</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('quick-add-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var urlEl = document.getElementById('f-quick-url');
+      var nameEl = document.getElementById('f-quick-name');
+      var envEl = document.getElementById('f-quick-env');
+      var url = (urlEl ? urlEl.value : '').trim();
+      if (!/^(https?:\/\/|demo:\/\/)/i.test(url)) {
+        alert('Enter a URL starting with http:// or https://.');
+        return;
+      }
+      var name = (nameEl ? nameEl.value : '').trim();
+      if (!name) {
+        try {
+          var parsedUrl = new URL(url);
+          name = parsedUrl.hostname || url;
+        } catch (err) {
+          name = url.slice(0, 40);
+        }
+      }
+      var env = (envEl ? envEl.value : '').trim();
+      var bot = {
+        id: uid(),
+        name: name,
+        endpoint: url,
+        checkPath: '',
+        checkQuery: '',
+        logsUrl: '',
+        commandUrl: '',
+        eventsUrl: '',
+        environment: env,
+        owner: '',
+        alertWebhookUrl: '',
+        token: '',
+        simulated: /^demo:\/\//i.test(url),
+        reliability: 0.85,
+        muted: false,
+        errorLogAlerts: true,
+        status: 'unknown',
+        latency: null,
+        httpStatus: null,
+        error: null,
+        lastCheck: null,
+        lastOk: null,
+        onlineSince: null,
+        latencyHistory: [],
+        checkResults: [],
+        intervalSec: 30,
+        latencyThresholdMs: 300,
+        missedHeartbeats: 2,
+        uptimeThreshold: 95,
+        escalationMinutes: 0,
+        checkMethod: 'GET',
+        checkHeaders: '',
+        expectedStatus: 200,
+        retryCount: 2,
+        maintenanceStart: '',
+        maintenanceEnd: '',
+        maintenanceDays: [0, 1, 2, 3, 4, 5, 6]
+      };
+      state.bots.push(bot);
+      saveState();
+      closeModal();
+      render();
+      checkBot(bot);
+    });
+    var urlInput = document.getElementById('f-quick-url');
+    if (urlInput) urlInput.focus();
+  }
+
   function initOverview() {
+    if (els.btnQuickAdd) {
+      els.btnQuickAdd.addEventListener('click', openQuickAddModal);
+    }
     if (els.envFilter) {
       els.envFilter.addEventListener('change', function () {
         overviewFilter = els.envFilter.value || 'all';
@@ -5738,7 +5836,7 @@
       }
       if (isLocked()) return;
       var typing = isTypingTarget(e.target);
-      if (key === '/' && !typing) {
+    function initUndoDelay() {
         if (searchView.open) return;
         e.preventDefault();
         openSearch();
