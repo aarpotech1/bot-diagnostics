@@ -103,6 +103,7 @@
     wallRoot: document.getElementById('wall-root'),
     btnWall: document.getElementById('btn-wall'),
     envFilter: document.getElementById('env-filter'),
+    fleetBanner: document.getElementById('fleet-banner'),
     overviewSort: document.getElementById('overview-sort'),
     btnCheckEnv: document.getElementById('btn-check-env'),
     forwardUrl: document.getElementById('forward-url'),
@@ -1091,7 +1092,42 @@
     '</svg>';
   }
 
+  function renderFleetBanner() {
+    if (!els.fleetBanner) return;
+    if (!state.bots.length) {
+      els.fleetBanner.className = 'fleet-banner';
+      els.fleetBanner.innerHTML = '';
+      return;
+    }
+    var online = 0;
+    var offline = 0;
+    var degraded = 0;
+    var alerted = 0;
+    state.bots.forEach(function (bot) {
+      if (bot.status === 'online') online++;
+      else if (bot.status === 'offline') offline++;
+      if (bot.status === 'online' && bot.degraded) degraded++;
+      if (botAlerts(bot).length) alerted++;
+    });
+    var items = [
+      { key: 'online', label: 'online', count: online },
+      { key: 'offline', label: 'offline', count: offline },
+      { key: 'degraded', label: 'degraded', count: degraded },
+      { key: 'alerted', label: 'alerted', count: alerted }
+    ];
+    var cls = 'fleet-banner visible';
+    if (offline > 0) cls += ' has-offline';
+    else if (degraded > 0 || alerted > 0) cls += ' has-warning';
+    els.fleetBanner.className = cls;
+    els.fleetBanner.innerHTML = items.map(function (item) {
+      return '<span class="fleet-banner-item ' + item.key + (item.count === 0 ? ' zero' : '') + '">' +
+        '<span class="fleet-banner-dot"></span>' + item.count + ' ' + item.label +
+      '</span>';
+    }).join('');
+  }
+
   function renderOverview() {
+    renderFleetBanner();
     var envs = [];
     state.bots.forEach(function (bot) {
       var env = (bot.environment || '').trim();

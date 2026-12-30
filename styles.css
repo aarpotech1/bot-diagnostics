@@ -3445,6 +3445,54 @@ h.sr-only {
   opacity: 0.4;
 }
 
+.fleet-banner {
+  display: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--online);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fleet-banner.visible { display: flex; }
+.fleet-banner.has-offline { border-left-color: var(--offline); }
+.fleet-banner.has-warning { border-left-color: #f59e0b; }
+
+.fleet-banner-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.fleet-banner-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.fleet-banner-item.online { color: var(--online); }
+.fleet-banner-item.offline { color: var(--offline); }
+.fleet-banner-item.degraded { color: #b45309; }
+.fleet-banner-item.alerted { color: #b45309; }
+
+:root[data-theme="dark"] .fleet-banner-item.degraded,
+:root[data-theme="dark"] .fleet-banner-item.alerted { color: #fbbf24; }
+
+.fleet-banner-item.online .fleet-banner-dot { background: var(--online); }
+.fleet-banner-item.offline .fleet-banner-dot { background: var(--offline); }
+.fleet-banner-item.degraded .fleet-banner-dot,
+.fleet-banner-item.alerted .fleet-banner-dot { background: #f59e0b; }
+
+.fleet-banner-item.zero { opacity: 0.45; }
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
