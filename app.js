@@ -78,7 +78,9 @@
       missedHeartbeats: 2,
       checkMethod: 'GET',
       checkHeaders: '',
-      expectedStatus: 200
+      expectedStatus: 200,
+      maintenanceStart: '',
+      maintenanceEnd: ''
     };
   }
 
@@ -120,6 +122,8 @@
         if (typeof bot.checkHeaders !== 'string') bot.checkHeaders = '';
         if (typeof bot.expectedStatus !== 'number' || bot.expectedStatus < 100 || bot.expectedStatus > 599) bot.expectedStatus = 200;
         if (typeof bot.environment !== 'string') bot.environment = '';
+        if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
+        if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
       });
       return parsed;
     } catch (e) {
@@ -238,18 +242,18 @@
     }
     if (bot.status === 'offline' && prev !== 'offline') {
       startIncident(bot);
-      if (!bot.muted) {
+      if (!bot.muted && !isMaintenanceActive(bot)) {
         notifyAlert(bot, 'down', bot.name + ' is down', bot.error || 'The bot is not responding.');
       }
     } else if (bot.status === 'online' && prev === 'offline') {
       endIncident(bot);
-      if (!bot.muted) {
+      if (!bot.muted && !isMaintenanceActive(bot)) {
         notifyAlert(bot, 'recover', bot.name + ' recovered', bot.name + ' is back online.');
       }
     }
     if (bot.status === 'online') {
       var highLatency = typeof bot.latency === 'number' && bot.latency > bot.latencyThresholdMs;
-      if (highLatency && !bot._highLatency && prev === 'online' && !bot.muted) {
+      if (highLatency && !bot._highLatency && prev === 'online' && !bot.muted && !isMaintenanceActive(bot)) {
         notifyAlert(
           bot,
           'latency',
@@ -388,6 +392,25 @@
       '<div class="stat-card"><span class="stat-value">' + state.bots.length + '</span><span class="stat-label">Bots</span></div>';
   }
 
+  function parseTimeMinutes(value) {
+    var match = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim());
+    if (!match) return null;
+    var h = parseInt(match[1], 10);
+    var m = parseInt(match[2], 10);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return h * 60 + m;
+  }
+
+  function isMaintenanceActive(bot) {
+    var start = parseTimeMinutes(bot.maintenanceStart);
+    var end = parseTimeMinutes(bot.maintenanceEnd);
+    if (start === null || end === null || start === end) return false;
+    var now = new Date();
+    var mins = now.getHours() * 60 + now.getMinutes();
+    if (start < end) return mins >= start && mins < end;
+    return mins >= start || mins < end;
+  }
+
   function botAlerts(bot) {
     var alerts = [];
     var now = Date.now();
@@ -436,6 +459,7 @@
               '</div>' +
             '</div>' +
             '<span class="bot-top-right">' +
+              (isMaintenanceActive(bot) ? '<span class="maint-tag">Maintenance</span>' : '') +
               (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
               (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
               '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
@@ -701,6 +725,17 @@
               '<input id="f-missed" name="missed" type="number" min="1" value="' + (b.missedHeartbeats || 2) + '">' +
             '</div>' +
           '</div>' +
+          '<div class="field-row two">' +
+            '<div class="field">' +
+              '<label for="f-maint-start">Maintenance start</label>' +
+              '<input id="f-maint-start" name="maintenanceStart" type="time" value="' + esc(b.maintenanceStart || '') + '">' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-maint-end">Maintenance end</label>' +
+              '<input id="f-maint-end" name="maintenanceEnd" type="time" value="' + esc(b.maintenanceEnd || '') + '">' +
+            '</div>' +
+          '</div>' +
+          '<p class="hint">Alerts are suppressed during the maintenance window. Leave both times blank to disable it.</p>' +
           '<div class="field">' +
             '<label for="f-token">Bearer token (optional)</label>' +
             '<input id="f-token" name="token" type="password" placeholder="Token for the health endpoint" value="' + esc(b.token) + '">' +
@@ -734,6 +769,12 @@
       if (!(expectedStatus >= 100 && expectedStatus <= 599)) expectedStatus = 200;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
+      var maintStart = ((document.getElementById('f-maint-start') || {}).value || '').trim();
+      var maintEnd = ((document.getElementById('f-maint-end') || {}).value || '').trim();
+      if (parseTimeMinutes(maintStart) === null || parseTimeMinutes(maintEnd) === null) {
+        maintStart = '';
+        maintEnd = '';
+      }
       if (!(intervalSec >= 5)) intervalSec = 30;
       if (!(latencyThresholdMs >= 1)) latencyThresholdMs = 300;
       if (!(missedHeartbeats >= 1)) missedHeartbeats = 2;
@@ -752,6 +793,8 @@
         bot.checkHeaders = checkHeaders;
         bot.expectedStatus = expectedStatus;
         bot.environment = environment;
+        bot.maintenanceStart = maintStart;
+        bot.maintenanceEnd = maintEnd;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -789,7 +832,9 @@
           errorLogAlerts: logAlerts,
           checkMethod: checkMethod,
           checkHeaders: checkHeaders,
-          expectedStatus: expectedStatus
+          expectedStatus: expectedStatus,
+          maintenanceStart: maintStart,
+          maintenanceEnd: maintEnd
         });
       }
       saveState();
@@ -2017,6 +2062,7 @@
                 '</div>' +
               '</div>' +
               '<span class="bot-top-right">' +
+                (isMaintenanceActive(bot) ? '<span class="maint-tag">Maintenance</span>' : '') +
                 (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
                 (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
                 '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
@@ -2033,6 +2079,9 @@
               '<span class="detail-setting">Check every ' + (bot.intervalSec || 30) + 's</span>' +
               '<span class="detail-setting">Latency limit ' + (bot.latencyThresholdMs || 300) + ' ms</span>' +
               '<span class="detail-setting">Missed beats ' + (bot.missedHeartbeats || 2) + '</span>' +
+              (bot.maintenanceStart && bot.maintenanceEnd
+                ? '<span class="detail-setting">Maintenance ' + esc(bot.maintenanceStart) + '–' + esc(bot.maintenanceEnd) + '</span>'
+                : '') +
             '</div>' +
             '<div class="bot-actions">' +
               '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
@@ -2135,7 +2184,7 @@
   var LOG_ALERT_COOLDOWN = 15000;
 
   function checkLogErrorAlerts(bot, entries) {
-    if (!bot || bot.errorLogAlerts === false || bot.muted) return;
+    if (!bot || bot.errorLogAlerts === false || bot.muted || isMaintenanceActive(bot)) return;
     if (!entries || !entries.length) return;
     var lastError = null;
     for (var i = entries.length - 1; i >= 0; i--) {
@@ -2208,7 +2257,9 @@
       missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2,
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
-      expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200
+      expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
+      maintenanceStart: typeof bot.maintenanceStart === 'string' ? bot.maintenanceStart : '',
+      maintenanceEnd: typeof bot.maintenanceEnd === 'string' ? bot.maintenanceEnd : ''
     };
   }
 

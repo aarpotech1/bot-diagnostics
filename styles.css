@@ -756,6 +756,10 @@ main {
   color: var(--offline);
 }
 
+.field-row.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .field-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1754,6 +1758,23 @@ body.report-open {
 
 @media (prefers-color-scheme: dark) {
   .env-tag { color: #a5b4fc; }
+}
+
+.maint-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  .maint-tag { color: #fbbf24; }
 }
 
 @media (max-width: 420px) {
