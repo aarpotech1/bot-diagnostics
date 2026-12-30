@@ -50,6 +50,7 @@
     botSearchClear: document.getElementById('bot-search-clear'),
     csvImport: document.getElementById('csv-import'),
     csvFeedback: document.getElementById('csv-feedback'),
+    btnImportJson: document.getElementById('btn-import-json'),
     exportBotsCsv: document.getElementById('export-bots-csv'),
     badgeBot: document.getElementById('badge-bot'),
     badgePreview: document.getElementById('badge-preview'),
@@ -1105,6 +1106,78 @@
     targets.forEach(function (bot) {
       checkBot(bot);
     });
+  }
+
+  function openImportJsonModal() {
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="import-json-form">' +
+          '<h3>Import bot from JSON</h3>' +
+          '<p class="hint">Paste the JSON copied with Copy JSON.</p>' +
+          '<div class="field">' +
+            '<label for="f-import-json">Bot configuration JSON</label>' +
+            '<textarea id="f-import-json" name="importJson" rows="8" spellcheck="false" placeholder=\'{"name": "Support Bot", "endpoint": "https://..."}\'></textarea>' +
+          '</div>' +
+          '<div id="import-json-error" class="backup-feedback error" role="alert"></div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Import</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('import-json-form');
+    var errorEl = document.getElementById('import-json-error');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var ta = document.getElementById('f-import-json');
+      var raw = (ta ? ta.value : '').trim();
+      if (errorEl) errorEl.textContent = '';
+      if (!raw) {
+        if (errorEl) errorEl.textContent = 'Paste a bot configuration JSON first.';
+        return;
+      }
+      var data;
+      try {
+        data = JSON.parse(raw);
+      } catch (err) {
+        if (errorEl) errorEl.textContent = 'Invalid JSON: ' + (err && err.message ? err.message : 'parse error');
+        return;
+      }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        if (errorEl) errorEl.textContent = 'Expected a single bot object.';
+        return;
+      }
+      if (typeof data.name !== 'string' || !data.name.trim()) {
+        if (errorEl) errorEl.textContent = 'Missing required "name" field.';
+        return;
+      }
+      var endpoint = typeof data.endpoint === 'string' ? data.endpoint.trim() : '';
+      if (endpoint && !/^(https?:\/\/|demo:\/\/|simulated:\/\/)/i.test(endpoint)) {
+        if (errorEl) errorEl.textContent = '"endpoint" must be a URL starting with http:// or https://.';
+        return;
+      }
+      var bot = serializeBot(data);
+      bot.id = uid();
+      bot.name = data.name.trim();
+      bot.endpoint = endpoint || 'simulated://' + bot.name.toLowerCase().replace(/\s+/g, '-');
+      bot.simulated = !endpoint || /^(demo:\/\/|simulated:\/\/)/i.test(bot.endpoint);
+      bot.status = 'unknown';
+      bot.latency = null;
+      bot.httpStatus = null;
+      bot.error = null;
+      bot.lastCheck = null;
+      bot.lastOk = null;
+      bot.onlineSince = null;
+      bot.latencyHistory = [];
+      bot.checkResults = [];
+      state.bots.push(bot);
+      saveState();
+      closeModal();
+      render();
+      checkBot(bot);
+    });
+    var input = document.getElementById('f-import-json');
+    if (input) input.focus();
   }
 
   function openQuickAddModal() {
@@ -6161,6 +6234,9 @@
         handleCsvImportFile(file);
         els.csvImport.value = '';
       });
+    }
+    if (els.btnImportJson) {
+      els.btnImportJson.addEventListener('click', openImportJsonModal);
     }
     if (els.exportBotsCsv) {
       els.exportBotsCsv.addEventListener('click', exportBotsCsvFile);
