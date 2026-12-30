@@ -83,6 +83,33 @@
         <h2>Webhook &amp; events</h2>
         <select id="webhook-bot" aria-label="Bot"></select>
       </div>
+      <form class="webhook-composer" id="webhook-composer">
+        <div class="webhook-composer-row">
+          <select id="test-method" aria-label="Request method">
+            <option value="POST">POST</option>
+            <option value="GET">GET</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+          <select id="test-status" aria-label="Response status">
+            <option value="200">200 OK</option>
+            <option value="201">201 Created</option>
+            <option value="202">202 Accepted</option>
+            <option value="204">204 No Content</option>
+            <option value="400">400 Bad Request</option>
+            <option value="401">401 Unauthorized</option>
+            <option value="404">404 Not Found</option>
+            <option value="500">500 Server Error</option>
+          </select>
+        </div>
+        <textarea id="test-body" class="webhook-body-input" spellcheck="false" aria-label="JSON body">{"event":"test","message":"Hello from the webhook tester"}</textarea>
+        <div class="webhook-composer-actions">
+          <span class="webhook-composer-hint">Sends a test event to the bot above.</span>
+          <button class="primary" id="test-send" type="submit">Send test event</button>
+        </div>
+        <div id="test-result" class="webhook-test-result" role="status"></div>
+      </form>
       <div id="webhook-list" class="webhook-list"></div>
     </section>
 

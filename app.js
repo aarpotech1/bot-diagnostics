@@ -27,6 +27,11 @@
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
+    testForm: document.getElementById('webhook-composer'),
+    testMethod: document.getElementById('test-method'),
+    testStatus: document.getElementById('test-status'),
+    testBody: document.getElementById('test-body'),
+    testResult: document.getElementById('test-result'),
     detailRoot: document.getElementById('detail-root'),
     overview: document.getElementById('overview'),
     btnNotify: document.getElementById('btn-notify'),
@@ -1236,7 +1241,9 @@
     botId: null,
     expanded: {},
     lastFetch: 0,
-    hint: ''
+    hint: '',
+    testResult: null,
+    testSending: false
   };
 
   function statusClass(status) {
@@ -1500,7 +1507,109 @@
     }
   }
 
+  function renderWebhookTestResult() {
+    if (!els.testResult) return;
+    if (!webhookView.testResult) {
+      els.testResult.textContent = '';
+      els.testResult.className = 'webhook-test-result';
+      return;
+    }
+    els.testResult.textContent = webhookView.testResult.text;
+    els.testResult.className = 'webhook-test-result ' + (webhookView.testResult.ok ? 'ok' : 'fail');
+  }
+
+  async function sendWebhookTest() {
+    if (webhookView.testSending) return;
+    var bot = webhookView.botId ? findBot(webhookView.botId) : null;
+    if (!bot) return;
+    var bodyText = els.testBody.value.trim() || '{}';
+    var parsed;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch (e) {
+      webhookView.testResult = { ok: false, text: 'Invalid JSON body: ' + (e && e.message ? e.message : 'parse error') };
+      renderWebhookTestResult();
+      return;
+    }
+    var method = els.testMethod.value;
+    var chosenStatus = parseInt(els.testStatus.value, 10) || 200;
+    webhookView.testSending = true;
+    var sendBtn = document.getElementById('test-send');
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Sending…';
+    }
+    var start = performance.now();
+    var actual = null;
+    if (!bot.simulated && bot.commandUrl) {
+      try {
+        var headers = { 'Content-Type': 'application/json' };
+        if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+        var res = await fetch(bot.commandUrl, {
+          method: method === 'GET' ? 'GET' : 'POST',
+          headers: headers,
+          body: method === 'GET' ? undefined : JSON.stringify(parsed),
+          mode: 'cors',
+          cache: 'no-store'
+        });
+        var respText = await res.text();
+        actual = {
+          ok: res.ok,
+          status: res.status,
+          text: respText,
+          duration: Math.round(performance.now() - start)
+        };
+      } catch (err) {
+        actual = {
+          ok: false,
+          status: 0,
+          text: '',
+          error: err && err.message ? err.message : 'Request failed',
+          duration: Math.round(performance.now() - start)
+        };
+      }
+    } else {
+      await delay(60 + Math.random() * 200);
+    }
+    var duration = actual ? actual.duration : Math.round(performance.now() - start);
+    var status = actual && actual.status ? actual.status : chosenStatus;
+    addWebhookEvent(bot, {
+      time: Date.now(),
+      method: method,
+      url: '/webhook/' + String(bot.name || 'bot').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      status: status,
+      headers: { 'content-type': 'application/json', 'x-test-event': 'true' },
+      body: JSON.stringify(parsed, null, 2),
+      duration: duration
+    });
+    saveState();
+    renderWebhookList();
+    var ok = actual ? actual.ok : chosenStatus < 400;
+    var summary = 'Response: ' + (status || '—') + ' in ' + duration + ' ms';
+    if (actual) {
+      if (actual.ok) {
+        if (actual.text) summary += ' — ' + actual.text.slice(0, 160);
+      } else {
+        summary += ' — ' + (actual.error || actual.text.slice(0, 160) || 'Request failed');
+      }
+    } else {
+      summary += ' — delivered to ' + bot.name;
+    }
+    webhookView.testResult = { ok: ok, text: summary };
+    renderWebhookTestResult();
+    webhookView.testSending = false;
+    var sendBtnAfter = document.getElementById('test-send');
+    if (sendBtnAfter) {
+      sendBtnAfter.disabled = false;
+      sendBtnAfter.textContent = 'Send test event';
+    }
+  }
+
   function initWebhook() {
+    els.testForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      sendWebhookTest();
+    });
     els.webhookBot.addEventListener('change', function () {
       webhookView.botId = els.webhookBot.value || null;
       webhookView.hint = '';
@@ -2044,8 +2153,10 @@
       webhookView.botId = state.bots.length ? state.bots[0].id : null;
       webhookView.expanded = {};
       webhookView.hint = '';
+      webhookView.testResult = null;
       detailView.botId = null;
       render();
+      renderWebhookTestResult();
       if (state.bots.length) selectLogBot(state.bots[0].id);
       setupAutoCheck();
       showBackupFeedback('Imported ' + summary + '.', 'ok');
