@@ -37,6 +37,7 @@
     cmdBatch: document.getElementById('cmd-batch'),
     incidentFilter: document.getElementById('incident-filter'),
     btnExportIncidents: document.getElementById('btn-export-incidents'),
+    btnExportBundle: document.getElementById('btn-export-bundle'),
     bulkSelectAll: document.getElementById('bulk-select-all'),
     bulkCount: document.getElementById('bulk-count'),
     bulkCheck: document.getElementById('bulk-check'),
@@ -5698,6 +5699,95 @@
     }
   }
 
+  function exportIncidentBundle() {
+    var incidents = state.incidents.filter(function (inc) {
+      return incidentSeverityFilter === 'all' || incidentSeverity(inc) === incidentSeverityFilter;
+    });
+    if (!incidents.length) {
+      alert('No incidents to bundle.');
+      return;
+    }
+    var botIds = {};
+    incidents.forEach(function (inc) {
+      if (inc.botId) botIds[inc.botId] = true;
+    });
+    var botNames = {};
+    incidents.forEach(function (inc) {
+      if (inc.botName) botNames[inc.botName] = true;
+    });
+    var inRange = function (time) {
+      for (var i = 0; i < incidents.length; i++) {
+        var inc = incidents[i];
+        var end = inc.endedAt === null ? Infinity : inc.endedAt;
+        if (time >= inc.startedAt - 60000 && time <= end + 60000) return true;
+      }
+      return false;
+    };
+    var relatedEvents = state.events.filter(function (ev) {
+      if (!inRange(ev.time)) return false;
+      return botIds[ev.botId] || (!ev.botId && botNames[ev.botName]);
+    });
+    var relatedBots = state.bots.filter(function (bot) {
+      return botIds[bot.id];
+    }).map(function (bot) {
+      var config = serializeBot(bot);
+      delete config.token;
+      return config;
+    });
+    var bundle = {
+      format: 'bot-diagnostics-incident-bundle',
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      severityFilter: incidentSeverityFilter,
+      incidents: incidents.map(function (inc) {
+        var ongoing = inc.endedAt === null;
+        return {
+          id: inc.id,
+          botId: inc.botId || null,
+          botName: inc.botName || '',
+          severity: incidentSeverity(inc),
+          startedAt: inc.startedAt,
+          startedAtIso: new Date(inc.startedAt).toISOString(),
+          endedAt: ongoing ? null : inc.endedAt,
+          endedAtIso: ongoing ? null : new Date(inc.endedAt).toISOString(),
+          ongoing: ongoing,
+          durationMs: ongoing ? Date.now() - inc.startedAt : inc.endedAt - inc.startedAt,
+          duration: formatDuration(ongoing ? Date.now() - inc.startedAt : inc.endedAt - inc.startedAt),
+          note: inc.note || '',
+          resolution: inc.resolution || ''
+        };
+      }),
+      events: relatedEvents.map(function (ev) {
+        return {
+          botId: ev.botId || null,
+          botName: ev.botName || '',
+          status: ev.status,
+          time: ev.time,
+          timeIso: new Date(ev.time).toISOString()
+        };
+      }),
+      bots: relatedBots
+    };
+    try {
+      var blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var suffix = incidentSeverityFilter === 'all' ? '' : '-' + incidentSeverityFilter;
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'incident-bundle' + suffix + '-' + stamp + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {
+      alert('Could not download the incident bundle.');
+    }
+  }
+
   function initIncidentFilter() {
     if (els.incidentFilter) {
       els.incidentFilter.addEventListener('change', function () {
@@ -5707,6 +5797,9 @@
     }
     if (els.btnExportIncidents) {
       els.btnExportIncidents.addEventListener('click', exportIncidentsCsv);
+    }
+    if (els.btnExportBundle) {
+      els.btnExportBundle.addEventListener('click', exportIncidentBundle);
     }
   }
 
