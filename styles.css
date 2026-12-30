@@ -3107,6 +3107,51 @@ body.search-open {
   accent-color: var(--accent);
 }
 
+.forward-routes {
+  margin-top: 10px;
+}
+
+.forward-route-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.forward-route-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.forward-route-empty {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.forward-route-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.forward-route-form input {
+  flex: 1;
+  min-width: 120px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.forward-route-form input:focus {
+  border-color: var(--accent);
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

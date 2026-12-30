@@ -95,6 +95,7 @@
     forwardStatus: document.getElementById('forward-status'),
     forwardQueue: document.getElementById('forward-queue'),
     forwardOverrides: document.getElementById('forward-overrides'),
+    forwardRoutes: document.getElementById('forward-routes'),
     digestEnabled: document.getElementById('digest-enabled'),
     digestFrequency: document.getElementById('digest-frequency'),
     digestSend: document.getElementById('digest-send'),
@@ -166,6 +167,7 @@
         { id: uid(), name: 'Status', text: '/status' }
       ],
       alertWebhookUrl: '',
+      environmentWebhooks: {},
       alertHistory: [],
       digestEnabled: false,
       digestFrequency: 'daily',
@@ -200,6 +202,10 @@
         return p && typeof p.name === 'string' && typeof p.text === 'string';
       });
       if (typeof parsed.alertWebhookUrl !== 'string') parsed.alertWebhookUrl = '';
+      if (!parsed.environmentWebhooks || typeof parsed.environmentWebhooks !== 'object') parsed.environmentWebhooks = {};
+      Object.keys(parsed.environmentWebhooks).forEach(function (key) {
+        if (typeof parsed.environmentWebhooks[key] !== 'string') delete parsed.environmentWebhooks[key];
+      });
       if (!Array.isArray(parsed.alertHistory)) parsed.alertHistory = [];
       parsed.alertHistory = parsed.alertHistory.filter(function (entry) {
         return entry && typeof entry.title === 'string' && typeof entry.type === 'string';
@@ -3301,8 +3307,59 @@
     renderForwardQueue();
   }
 
+  function resolveAlertWebhookUrl(bot) {
+    if (bot) {
+      var env = (bot.environment || '').trim();
+      if (env && state.environmentWebhooks && state.environmentWebhooks[env]) {
+        return state.environmentWebhooks[env];
+      }
+      if (bot.alertWebhookUrl && bot.alertWebhookUrl.trim()) {
+        return bot.alertWebhookUrl.trim();
+      }
+    }
+    return state.alertWebhookUrl || '';
+  }
+
+  function renderForwardRoutes() {
+    if (!els.forwardRoutes) return;
+    var routes = state.environmentWebhooks || {};
+    var names = Object.keys(routes);
+    var envs = [];
+    state.bots.forEach(function (bot) {
+      var env = (bot.environment || '').trim();
+      if (env && envs.indexOf(env) === -1) envs.push(env);
+    });
+    names.forEach(function (name) {
+      if (envs.indexOf(name) === -1) envs.push(name);
+    });
+    var listHtml = names.length
+      ? names.map(function (name) {
+          return (
+            '<div class="forward-override-item forward-route-item">' +
+              '<div class="forward-route-text">' +
+                '<span class="forward-queue-name">' + esc(name) + '</span> → ' +
+                '<span class="forward-override-url">' + esc(routes[name]) + '</span>' +
+              '</div>' +
+              '<button class="text-btn danger" type="button" data-action="remove-env-route" data-env="' + esc(name) + '">Remove</button>' +
+            '</div>'
+          );
+        }).join('')
+      : '<div class="forward-route-empty">No environment routes yet. Alerts fall back to the bot override or global URL.</div>';
+    els.forwardRoutes.innerHTML =
+      '<div class="forward-overrides-title">Environment routing (' + names.length + ')</div>' +
+      listHtml +
+      '<div class="forward-route-form">' +
+        '<input id="env-route-name" list="env-route-options" placeholder="Environment" autocomplete="off">' +
+        '<datalist id="env-route-options">' + envs.map(function (env) {
+          return '<option value="' + esc(env) + '"></option>';
+        }).join('') + '</datalist>' +
+        '<input id="env-route-url" type="url" placeholder="https://example.com/webhook" autocomplete="off">' +
+        '<button class="text-btn" type="button" data-action="add-env-route">Add route</button>' +
+      '</div>';
+  }
+
   function forwardAlert(bot, type, title, message) {
-    var url = (bot && bot.alertWebhookUrl && bot.alertWebhookUrl.trim()) || state.alertWebhookUrl;
+    var url = resolveAlertWebhookUrl(bot);
     if (!url) return;
     var payload = {
       title: title,
@@ -3410,6 +3467,39 @@
     renderForwardStatus();
     renderForwardQueue();
     renderForwardOverrides();
+    renderForwardRoutes();
+    if (els.forwardRoutes) {
+      els.forwardRoutes.addEventListener('click', function (e) {
+        var target = e.target.closest('[data-action]');
+        if (!target) return;
+        var action = target.getAttribute('data-action');
+        if (action === 'add-env-route') {
+          var nameEl = document.getElementById('env-route-name');
+          var urlEl = document.getElementById('env-route-url');
+          var name = ((nameEl ? nameEl.value : '') || '').trim();
+          var url = ((urlEl ? urlEl.value : '') || '').trim();
+          if (!name || !/^https?:\/\//i.test(url)) {
+            forwardView.lastStatus = { ok: false, text: 'Enter an environment name and a URL starting with http:// or https://.', time: Date.now() };
+            renderForwardStatus();
+            return;
+          }
+          if (!state.environmentWebhooks || typeof state.environmentWebhooks !== 'object') state.environmentWebhooks = {};
+          state.environmentWebhooks[name] = url;
+          saveState();
+          renderForwardRoutes();
+          forwardView.lastStatus = { ok: true, text: 'Routing alerts for ' + name + ' to ' + url + '.', time: Date.now() };
+          renderForwardStatus();
+        } else if (action === 'remove-env-route') {
+          var env = target.getAttribute('data-env');
+          if (!env || !state.environmentWebhooks) return;
+          delete state.environmentWebhooks[env];
+          saveState();
+          renderForwardRoutes();
+          forwardView.lastStatus = { ok: true, text: 'Removed environment route for ' + env + '.', time: Date.now() };
+          renderForwardStatus();
+        }
+      });
+    }
     setInterval(forwardTick, 2000);
   }
 
@@ -3682,6 +3772,14 @@
           })
         : [],
       alertWebhookUrl: typeof data.alertWebhookUrl === 'string' ? data.alertWebhookUrl : '',
+      environmentWebhooks: (function () {
+        var out = {};
+        var src = data.environmentWebhooks && typeof data.environmentWebhooks === 'object' ? data.environmentWebhooks : {};
+        Object.keys(src).forEach(function (key) {
+          if (typeof src[key] === 'string' && src[key].trim()) out[key] = src[key].trim();
+        });
+        return out;
+      })(),
       alertHistory: Array.isArray(data.alertHistory)
         ? data.alertHistory.filter(function (entry) {
             return entry && typeof entry.title === 'string' && typeof entry.type === 'string';
@@ -3742,6 +3840,7 @@
       webhookEvents: state.webhookEvents,
       presets: state.presets,
       alertWebhookUrl: state.alertWebhookUrl,
+      environmentWebhooks: state.environmentWebhooks,
       alertHistory: state.alertHistory,
       digestEnabled: state.digestEnabled,
       digestFrequency: state.digestFrequency,
@@ -3831,6 +3930,7 @@
       forwardView.lastStatus = null;
       renderForwardStatus();
       renderForwardQueue();
+      renderForwardRoutes();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
       digestView.lastStatus = null;
       updateDigestControls();
