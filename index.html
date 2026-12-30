@@ -33,6 +33,26 @@
       <div id="bot-list" class="bot-list"></div>
     </section>
 
+    <section class="panel logs-panel">
+      <div class="panel-head">
+        <h2>Live logs</h2>
+        <div class="log-head-actions">
+          <select id="log-bot" aria-label="Bot"></select>
+          <button class="ghost" id="log-pause">Pause</button>
+        </div>
+      </div>
+      <div class="log-controls">
+        <div class="chips" id="log-chips">
+          <button type="button" class="chip active" data-level="all">All</button>
+          <button type="button" class="chip" data-level="info">Info</button>
+          <button type="button" class="chip" data-level="warn">Warn</button>
+          <button type="button" class="chip" data-level="error">Error</button>
+        </div>
+        <input id="log-search" class="log-search" type="search" placeholder="Search logs" autocomplete="off">
+      </div>
+      <div class="console" id="log-console"></div>
+    </section>
+
     <section class="panel">
       <div class="panel-head">
         <h2>Status history</h2>

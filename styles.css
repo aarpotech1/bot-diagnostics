@@ -453,6 +453,138 @@ main {
   flex: 2;
 }
 
+.log-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#log-bot {
+  max-width: 150px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  font-size: 13px;
+}
+
+.log-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chip.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.log-search {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  outline: none;
+  font-size: 13px;
+}
+
+.log-search:focus {
+  border-color: var(--accent);
+}
+
+.console {
+  background: #0a0e14;
+  color: #cbd5e1;
+  border-radius: 12px;
+  padding: 8px;
+  height: 340px;
+  overflow-y: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.log-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+
+.log-line.info { color: #cbd5e1; }
+.log-line.warn { color: #fde68a; background: rgba(250, 204, 21, 0.08); }
+.log-line.error {
+  color: #fecaca;
+  background: rgba(248, 113, 113, 0.16);
+  border-left: 2px solid #f87171;
+}
+
+.log-line.error .log-msg {
+  font-weight: 600;
+}
+
+.log-time {
+  color: #64748b;
+  flex: none;
+}
+
+.log-level {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-top: 2px;
+}
+
+.log-level.info { background: rgba(148, 163, 184, 0.2); color: #94a3b8; }
+.log-level.warn { background: rgba(250, 204, 21, 0.2); color: #facc15; }
+.log-level.error { background: rgba(248, 113, 113, 0.28); color: #fca5a5; }
+
+.log-msg {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.log-empty {
+  color: #64748b;
+  padding: 14px 6px;
+  text-align: center;
+}
+
+.log-hint {
+  color: #fbbf24;
+  background: rgba(250, 204, 21, 0.1);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

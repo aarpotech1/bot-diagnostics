@@ -11,7 +11,12 @@
     history: document.getElementById('history'),
     summary: document.getElementById('summary'),
     autoCheck: document.getElementById('auto-check'),
-    modalRoot: document.getElementById('modal-root')
+    modalRoot: document.getElementById('modal-root'),
+    logBot: document.getElementById('log-bot'),
+    logPause: document.getElementById('log-pause'),
+    logChips: document.getElementById('log-chips'),
+    logSearch: document.getElementById('log-search'),
+    logConsole: document.getElementById('log-console')
   };
 
   var state = loadState();
@@ -26,6 +31,7 @@
       id: uid(),
       name: name,
       endpoint: endpoint,
+      logsUrl: '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -297,6 +303,12 @@
     renderHistory();
     els.summary.textContent = 'Monitoring ' + state.bots.length + (state.bots.length === 1 ? ' bot' : ' bots');
     els.autoCheck.checked = state.autoCheck;
+    if (logView.botId && !findBot(logView.botId)) {
+      selectLogBot(state.bots.length ? state.bots[0].id : null);
+    } else {
+      renderLogBotOptions();
+      renderLogConsole();
+    }
   }
 
   function openModal(bot) {
@@ -315,6 +327,10 @@
             '<input id="f-endpoint" name="endpoint" placeholder="https://mybot.example.com/health" value="' + esc(b.endpoint) + '">' +
           '</div>' +
           '<div class="field">' +
+            '<label for="f-logsUrl">Logs endpoint URL (optional)</label>' +
+            '<input id="f-logsUrl" name="logsUrl" placeholder="https://mybot.example.com/logs" value="' + esc(b.logsUrl || '') + '">' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="f-token">Bearer token (optional)</label>' +
             '<input id="f-token" name="token" type="password" placeholder="Token for the health endpoint" value="' + esc(b.token) + '">' +
           '</div>' +
@@ -330,11 +346,13 @@
       e.preventDefault();
       var name = form.name.value.trim();
       var endpoint = form.endpoint.value.trim();
+      var logsUrl = form.logsUrl.value.trim();
       var token = form.token.value.trim();
       if (!name) return;
       if (editing) {
         bot.name = name;
         bot.token = token;
+        bot.logsUrl = logsUrl;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -349,6 +367,7 @@
           id: uid(),
           name: name,
           endpoint: endpoint || 'simulated://' + name.toLowerCase().replace(/\s+/g, '-'),
+          logsUrl: logsUrl,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -443,7 +462,274 @@
     }
   }
 
+  /* Live log viewer */
+  var logView = {
+    botId: null,
+    paused: false,
+    level: 'all',
+    query: '',
+    entries: [],
+    keys: {},
+    hint: '',
+    fetching: false,
+    lastFetch: 0
+  };
+
+  function currentLogBot() {
+    if (!logView.botId) return null;
+    return findBot(logView.botId);
+  }
+
+  function resetLogsForBot(botId) {
+    logView.botId = botId;
+    logView.entries = [];
+    logView.keys = {};
+    logView.hint = '';
+    logView.lastFetch = 0;
+  }
+
+  function addLogEntries(list) {
+    if (!list.length) return;
+    list.forEach(function (item) {
+      var key = item.time + '|' + item.level + '|' + item.message;
+      if (logView.keys[key]) return;
+      logView.keys[key] = true;
+      logView.entries.push({ id: uid(), time: item.time, level: item.level, message: item.message });
+    });
+    logView.entries.sort(function (a, b) { return a.time - b.time; });
+    if (logView.entries.length > 500) {
+      logView.entries = logView.entries.slice(-500);
+      logView.keys = {};
+      logView.entries.forEach(function (entry) {
+        logView.keys[entry.time + '|' + entry.level + '|' + entry.message] = true;
+      });
+    }
+  }
+
+  function simulateLogLine() {
+    var r = Math.random();
+    var level = r < 0.68 ? 'info' : (r < 0.88 ? 'warn' : 'error');
+    var pool;
+    if (level === 'info') {
+      pool = [
+        'Heartbeat OK (' + (40 + Math.floor(Math.random() * 90)) + ' ms)',
+        'Processed incoming event from user ' + (1000 + Math.floor(Math.random() * 9000)),
+        'Command /status handled successfully',
+        'Gateway connection healthy',
+        'Scheduled task finished: cleanup'
+      ];
+    } else if (level === 'warn') {
+      pool = [
+        'Slow upstream response (' + (800 + Math.floor(Math.random() * 900)) + ' ms)',
+        'Rate limit at ' + (70 + Math.floor(Math.random() * 25)) + '%',
+        'Retrying request (attempt 2)',
+        'Cache miss for channel config'
+      ];
+    } else {
+      pool = [
+        'Unhandled exception: request timed out',
+        'Failed to send message: HTTP 503',
+        'Auth token rejected by gateway',
+        'Webhook delivery failed after 3 retries'
+      ];
+    }
+    return {
+      time: Date.now(),
+      level: level,
+      message: pool[Math.floor(Math.random() * pool.length)]
+    };
+  }
+
+  function normalizeLevel(value) {
+    var v = String(value || '').toLowerCase();
+    if (v.indexOf('err') === 0 || v === 'fatal' || v === 'critical') return 'error';
+    if (v.indexOf('warn') === 0) return 'warn';
+    return 'info';
+  }
+
+  function parseLogLine(line) {
+    var text = String(line);
+    var level = 'info';
+    if (/\b(error|err|fatal|critical|exception)\b/i.test(text)) level = 'error';
+    else if (/\b(warn|warning)\b/i.test(text)) level = 'warn';
+    return { time: Date.now(), level: level, message: text };
+  }
+
+  function parseLogPayload(text) {
+    var trimmed = String(text || '').trim();
+    if (!trimmed) return [];
+    try {
+      var data = JSON.parse(trimmed);
+      var items = Array.isArray(data)
+        ? data
+        : (data && Array.isArray(data.lines) ? data.lines : (data && Array.isArray(data.entries) ? data.entries : null));
+      if (items) {
+        return items.map(function (item) {
+          if (typeof item === 'string') return parseLogLine(item);
+          var ts = item.time !== undefined ? item.time : item.timestamp;
+          var time = typeof ts === 'number' ? ts : (ts ? Date.parse(ts) : Date.now());
+          if (!time || isNaN(time)) time = Date.now();
+          return {
+            time: time,
+            level: normalizeLevel(item.level || item.severity || item.type),
+            message: String(item.message || item.msg || item.text || JSON.stringify(item))
+          };
+        });
+      }
+    } catch (e) {
+      // Not JSON; treat as plain text lines.
+    }
+    return trimmed.split(/\r?\n/).filter(Boolean).map(parseLogLine);
+  }
+
+  async function fetchRealLogs(bot) {
+    if (!bot.logsUrl) {
+      logView.hint = 'No logs endpoint set for this bot. Use Edit bot to add one.';
+      renderLogConsole();
+      return;
+    }
+    if (logView.fetching) return;
+    logView.fetching = true;
+    try {
+      var headers = {};
+      if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+      var res = await fetch(bot.logsUrl, {
+        method: 'GET',
+        headers: headers,
+        mode: 'cors',
+        cache: 'no-store'
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var text = await res.text();
+      if (logView.botId === bot.id) {
+        logView.hint = '';
+        addLogEntries(parseLogPayload(text));
+      }
+    } catch (err) {
+      if (logView.botId === bot.id) {
+        logView.hint = 'Could not fetch logs: ' + (err && err.message ? err.message : 'unreachable');
+      }
+    }
+    logView.fetching = false;
+    logView.lastFetch = Date.now();
+    renderLogConsole();
+  }
+
+  function renderLogBotOptions() {
+    if (!state.bots.length) {
+      els.logBot.innerHTML = '<option value="">No bots</option>';
+      els.logBot.disabled = true;
+      return;
+    }
+    els.logBot.disabled = false;
+    var selected = logView.botId || state.bots[0].id;
+    els.logBot.innerHTML = state.bots.map(function (bot) {
+      return '<option value="' + esc(bot.id) + '">' + esc(bot.name) + '</option>';
+    }).join('');
+    els.logBot.value = selected;
+  }
+
+  function renderLogConsole() {
+    var bot = currentLogBot();
+    var needle = logView.query.toLowerCase();
+    var filtered = logView.entries.filter(function (entry) {
+      if (logView.level !== 'all' && entry.level !== logView.level) return false;
+      if (needle && entry.message.toLowerCase().indexOf(needle) === -1) return false;
+      return true;
+    });
+
+    var c = els.logConsole;
+    var nearBottom = c.scrollHeight - c.scrollTop - c.clientHeight <= 60;
+    var html = '';
+
+    if (logView.hint) html += '<div class="log-hint">' + esc(logView.hint) + '</div>';
+
+    if (!bot) {
+      html += '<div class="log-empty">Add a bot to view its logs.</div>';
+    } else if (!filtered.length) {
+      var emptyText;
+      if (logView.paused) emptyText = 'Paused. Tap Resume to continue receiving logs.';
+      else if (logView.entries.length) emptyText = 'No log lines match the filter.';
+      else emptyText = 'Waiting for log lines…';
+      html += '<div class="log-empty">' + emptyText + '</div>';
+    } else {
+      html += filtered.map(function (entry) {
+        return (
+          '<div class="log-line ' + entry.level + '">' +
+            '<span class="log-time">' + formatClock(entry.time) + '</span>' +
+            '<span class="log-level ' + entry.level + '">' + entry.level + '</span>' +
+            '<span class="log-msg">' + esc(entry.message) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    c.innerHTML = html;
+    if (nearBottom) c.scrollTop = c.scrollHeight;
+
+    var chips = els.logChips.querySelectorAll('.chip');
+    for (var i = 0; i < chips.length; i++) {
+      chips[i].classList.toggle('active', chips[i].getAttribute('data-level') === logView.level);
+    }
+    els.logBot.value = logView.botId || (state.bots[0] ? state.bots[0].id : '');
+    els.logPause.textContent = logView.paused ? 'Resume' : 'Pause';
+  }
+
+  function selectLogBot(botId) {
+    resetLogsForBot(botId);
+    var bot = currentLogBot();
+    if (bot && bot.simulated) {
+      var now = Date.now();
+      for (var i = 8; i > 0; i--) {
+        var line = simulateLogLine();
+        line.time = now - i * 1200;
+        addLogEntries([line]);
+      }
+    }
+    renderLogBotOptions();
+    renderLogConsole();
+    if (bot && !bot.simulated) fetchRealLogs(bot);
+  }
+
+  function logTick() {
+    if (logView.paused) return;
+    var bot = currentLogBot();
+    if (!bot) return;
+    if (bot.simulated) {
+      var count = Math.random() < 0.35 ? 2 : 1;
+      var lines = [];
+      for (var i = 0; i < count; i++) lines.push(simulateLogLine());
+      addLogEntries(lines);
+      renderLogConsole();
+    } else if (bot.logsUrl && Date.now() - logView.lastFetch > 4000) {
+      fetchRealLogs(bot);
+    }
+  }
+
+  function initLogs() {
+    els.logBot.addEventListener('change', function () {
+      selectLogBot(els.logBot.value || null);
+    });
+    els.logSearch.addEventListener('input', function () {
+      logView.query = els.logSearch.value.trim();
+      renderLogConsole();
+    });
+    els.logChips.addEventListener('click', function (e) {
+      var chip = e.target.closest('.chip');
+      if (!chip) return;
+      logView.level = chip.getAttribute('data-level');
+      renderLogConsole();
+    });
+    els.logPause.addEventListener('click', function () {
+      logView.paused = !logView.paused;
+      renderLogConsole();
+    });
+    if (state.bots.length) selectLogBot(state.bots[0].id);
+    setInterval(logTick, 900);
+  }
+
   render();
+  initLogs();
   setupAutoCheck();
   checkAll();
   setInterval(render, 10000);
