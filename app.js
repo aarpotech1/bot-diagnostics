@@ -4187,6 +4187,7 @@
             '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
           '</button>' +
           '<div class="report-header-title">Fleet status report</div>' +
+          '<button class="ghost" data-action="export-report-md" type="button">Export Markdown</button>' +
           '<button class="primary" data-action="print-report" type="button">Print / Save PDF</button>' +
         '</header>' +
         '<div class="report-body">' +
@@ -4214,6 +4215,99 @@
     document.body.classList.add('report-open');
   }
 
+  function mdEscape(value) {
+    return String(value === null || value === undefined ? '' : value).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  }
+
+  function buildReportMarkdown() {
+    var now = Date.now();
+    var online = 0;
+    var offline = 0;
+    var alertLines = [];
+    var botLines = state.bots.map(function (bot) {
+      if (bot.status === 'online') online++;
+      else if (bot.status === 'offline') offline++;
+      var alerts = botAlerts(bot);
+      alerts.forEach(function (a) { alertLines.push(bot.name + ': ' + a.label); });
+      var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+      var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
+      var lastBeat = bot.lastCheck ? formatClock(bot.lastCheck) + ' (' + timeAgo(bot.lastCheck) + ')' : '—';
+      var alertText = alerts.length ? alerts.map(function (a) { return a.label; }).join('; ') : 'None';
+      return '| ' + mdEscape(bot.name) + ' | ' + (bot.owner ? mdEscape(bot.owner) : '—') + ' | ' + bot.status +
+        ' | ' + latency + ' | ' + uptime + ' | ' + lastBeat + ' | ' + mdEscape(alertText) + ' |';
+    });
+    if (!botLines.length) {
+      botLines.push('| _No bots configured_ | | | | | | |');
+    }
+    var incidentLines = state.incidents.slice(0, 20).map(function (inc) {
+      var ongoing = inc.endedAt === null;
+      var duration = ongoing
+        ? formatDuration(now - inc.startedAt)
+        : formatDuration(inc.endedAt - inc.startedAt);
+      var meta = ongoing
+        ? 'ongoing for ' + duration + ', started ' + formatClock(inc.startedAt)
+        : 'resolved, ' + formatClock(inc.startedAt) + ' – ' + formatClock(inc.endedAt) + ', ' + duration;
+      var note = inc.resolution ? ' — resolution: ' + inc.resolution : (inc.note ? ' — note: ' + inc.note : '');
+      return '- **' + mdEscape(inc.botName) + '** ' + (ongoing ? 'is down' : 'recovered') +
+        ' (' + incidentSeverity(inc) + '): ' + meta + mdEscape(note);
+    });
+
+    var out = [];
+    out.push('# Fleet status report');
+    out.push('');
+    out.push('_Generated ' + new Date(now).toISOString() + '_');
+    out.push('');
+    out.push('**' + online + ' online · ' + offline + ' offline · ' + alertLines.length + ' open ' +
+      (alertLines.length === 1 ? 'alert' : 'alerts') + ' · ' +
+      state.incidents.filter(function (i) { return i.endedAt === null; }).length + ' open ' +
+      (state.incidents.filter(function (i) { return i.endedAt === null; }).length === 1 ? 'incident' : 'incidents') + '**');
+    out.push('');
+    out.push('## Bots');
+    out.push('');
+    out.push('| Bot | Owner | Status | Latency | Uptime | Last heartbeat | Open alerts |');
+    out.push('| --- | --- | --- | --- | --- | --- | --- |');
+    out = out.concat(botLines);
+    out.push('');
+    out.push('## Open alerts');
+    out.push('');
+    if (alertLines.length) {
+      alertLines.forEach(function (line) { out.push('- ' + mdEscape(line)); });
+    } else {
+      out.push('- None');
+    }
+    out.push('');
+    out.push('## Recent incidents');
+    out.push('');
+    if (incidentLines.length) {
+      out = out.concat(incidentLines);
+    } else {
+      out.push('- None');
+    }
+    out.push('');
+    return out.join('\n');
+  }
+
+  function exportReportMarkdown() {
+    var md = buildReportMarkdown();
+    try {
+      var blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'fleet-status-report-' + stamp + '.md';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {
+      alert('Could not export the Markdown report.');
+    }
+  }
+
   function initReport() {
     els.btnReport.addEventListener('click', openReport);
     els.reportRoot.addEventListener('click', function (e) {
@@ -4224,6 +4318,8 @@
         closeReport();
       } else if (action === 'print-report') {
         window.print();
+      } else if (action === 'export-report-md') {
+        exportReportMarkdown();
       }
     });
   }
