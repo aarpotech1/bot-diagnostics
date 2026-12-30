@@ -28,6 +28,8 @@
     cmdClear: document.getElementById('cmd-clear'),
     cmdPresets: document.getElementById('cmd-presets'),
     cmdSavePreset: document.getElementById('cmd-save-preset'),
+    cmdRunPresets: document.getElementById('cmd-run-presets'),
+    cmdBatch: document.getElementById('cmd-batch'),
     incidentFilter: document.getElementById('incident-filter'),
     btnExportIncidents: document.getElementById('btn-export-incidents'),
     bulkSelectAll: document.getElementById('bulk-select-all'),
@@ -1674,6 +1676,13 @@
     sending: false
   };
 
+  var batchView = {
+    running: false,
+    botId: null,
+    total: 0,
+    results: []
+  };
+
   function currentCmdBot() {
     if (!cmdView.botId) return null;
     return findBot(cmdView.botId);
@@ -1856,8 +1865,95 @@
     if (nameInput) nameInput.focus();
   }
 
+  function renderCmdBatch() {
+    if (!els.cmdBatch) return;
+    if (!batchView.botId || batchView.botId !== cmdView.botId || (!batchView.results.length && !batchView.running)) {
+      els.cmdBatch.innerHTML = '';
+      return;
+    }
+    var passed = 0;
+    var failed = 0;
+    batchView.results.forEach(function (r) {
+      if (r.ok) passed++;
+      else failed++;
+    });
+    var headText = batchView.running
+      ? 'Running presets… ' + batchView.results.length + ' of ' + batchView.total
+      : 'Preset run: ' + passed + ' passed' + (failed ? ', ' + failed + ' failed' : '');
+    var rows = batchView.results.map(function (r) {
+      var detail = r.ok ? (r.response || '(empty response)') : (r.error || r.response || 'Request failed');
+      return (
+        '<div class="cmd-batch-row ' + (r.ok ? 'ok' : 'fail') + '">' +
+          '<span class="cmd-batch-status">' + (r.ok ? 'Pass' : 'Fail') + '</span>' +
+          '<div class="cmd-batch-body">' +
+            '<div class="cmd-batch-name">' + esc(r.name) + '</div>' +
+            '<div class="cmd-batch-detail">' + esc(detail) + '</div>' +
+          '</div>' +
+          '<span class="cmd-batch-duration">' + r.duration + ' ms</span>' +
+        '</div>'
+      );
+    }).join('');
+    els.cmdBatch.innerHTML =
+      '<div class="cmd-batch-card">' +
+        '<div class="cmd-batch-head">' +
+          '<span>' + esc(headText) + '</span>' +
+        '</div>' +
+        '<div class="cmd-batch-list">' + rows + '</div>' +
+      '</div>';
+  }
+
+  async function runAllPresets() {
+    if (batchView.running) return;
+    var bot = currentCmdBot();
+    if (!bot || !state.presets.length) return;
+    var presets = state.presets.slice();
+    batchView = {
+      running: true,
+      botId: bot.id,
+      total: presets.length,
+      results: []
+    };
+    renderCmd();
+    for (var i = 0; i < presets.length; i++) {
+      if (cmdView.botId !== bot.id) break;
+      var preset = presets[i];
+      var result = await runCommandTest(bot, preset.text);
+      var entry = {
+        id: uid(),
+        botId: bot.id,
+        botName: bot.name,
+        text: preset.text,
+        ok: result.ok,
+        response: result.response || '',
+        error: result.error || null,
+        httpStatus: result.httpStatus === undefined ? null : result.httpStatus,
+        duration: result.duration,
+        time: Date.now()
+      };
+      state.tests.unshift(entry);
+      if (state.tests.length > retentionLimit('tests')) {
+        state.tests.length = retentionLimit('tests');
+      }
+      batchView.results.push({
+        name: preset.name,
+        ok: result.ok,
+        response: result.response || '',
+        error: result.error || null,
+        duration: result.duration
+      });
+      saveState();
+      renderCmd();
+    }
+    batchView.running = false;
+    renderCmd();
+  }
+
   function renderCmd() {
     renderCmdPresets();
+    renderCmdBatch();
+    if (els.cmdRunPresets) {
+      els.cmdRunPresets.disabled = batchView.running || !state.presets.length || !currentCmdBot();
+    }
     var bot = currentCmdBot();
     els.cmdBot.value = cmdView.botId || (state.bots[0] ? state.bots[0].id : '');
 
@@ -1929,6 +2025,9 @@
     });
     if (els.cmdSavePreset) {
       els.cmdSavePreset.addEventListener('click', function () { openPresetModal(); });
+    }
+    if (els.cmdRunPresets) {
+      els.cmdRunPresets.addEventListener('click', function () { runAllPresets(); });
     }
     if (state.bots.length) cmdView.botId = state.bots[0].id;
   }

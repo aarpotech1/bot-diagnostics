@@ -109,10 +109,14 @@
       </form>
       <div class="cmd-presets-head">
         <span>Saved presets</span>
-        <button class="text-btn" id="cmd-save-preset" type="button">+ Save preset</button>
+        <div class="cmd-presets-head-actions">
+          <button class="text-btn" id="cmd-run-presets" type="button" disabled>Run all presets</button>
+          <button class="text-btn" id="cmd-save-preset" type="button">+ Save preset</button>
+        </div>
       </div>
       <div id="cmd-presets" class="cmd-presets"></div>
       <div id="cmd-result"></div>
+      <div id="cmd-batch" class="cmd-batch"></div>
       <div class="cmd-history-head">
         <span>Recent tests</span>
         <button class="ghost" id="cmd-clear" type="button">Clear</button>

@@ -2661,6 +2661,107 @@ body.wall-open {
   flex: none;
 }
 
+.cmd-presets-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cmd-presets-head-actions .text-btn:disabled {
+  opacity: 0.4;
+}
+
+.cmd-batch {
+  margin-bottom: 12px;
+}
+
+.cmd-batch:empty {
+  display: none;
+}
+
+.cmd-batch-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.cmd-batch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.cmd-batch-head .passed { color: var(--online); }
+.cmd-batch-head .failed { color: var(--offline); }
+
+.cmd-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmd-batch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--panel);
+  border-left: 3px solid var(--unknown);
+}
+
+.cmd-batch-row.ok { border-left-color: var(--online); }
+.cmd-batch-row.fail { border-left-color: var(--offline); }
+
+.cmd-batch-status {
+  flex: none;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: 5px;
+}
+
+.cmd-batch-row.ok .cmd-batch-status { background: var(--online-soft); color: var(--online); }
+.cmd-batch-row.fail .cmd-batch-status { background: var(--offline-soft); color: var(--offline); }
+
+.cmd-batch-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.cmd-batch-name {
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.cmd-batch-detail {
+  color: var(--muted);
+  font-size: 11px;
+  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-batch-row.fail .cmd-batch-detail {
+  color: var(--offline);
+}
+
+.cmd-batch-duration {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
