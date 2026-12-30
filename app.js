@@ -60,6 +60,7 @@
       simulated: true,
       reliability: reliability,
       muted: false,
+      errorLogAlerts: true,
       status: 'unknown',
       latency: null,
       httpStatus: null,
@@ -106,6 +107,7 @@
         if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
+        if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
         if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
       });
       return parsed;
@@ -599,6 +601,9 @@
             '<label for="f-token">Bearer token (optional)</label>' +
             '<input id="f-token" name="token" type="password" placeholder="Token for the health endpoint" value="' + esc(b.token) + '">' +
           '</div>' +
+          '<div class="field checkbox-field">' +
+            '<label><input type="checkbox" id="f-logAlerts" name="logAlerts"' + (b.errorLogAlerts === false ? '' : ' checked') + '> Alert me when error logs appear</label>' +
+          '</div>' +
           '<p class="hint">Leave the URL empty to create a simulated bot for testing the dashboard.</p>' +
           '<div class="modal-actions">' +
             '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
@@ -618,6 +623,7 @@
       var intervalSec = parseInt(form.interval.value, 10);
       var latencyThresholdMs = parseInt(form.latency.value, 10);
       var missedHeartbeats = parseInt(form.missed.value, 10);
+      var logAlerts = form.logAlerts.checked;
       if (!(intervalSec >= 5)) intervalSec = 30;
       if (!(latencyThresholdMs >= 1)) latencyThresholdMs = 300;
       if (!(missedHeartbeats >= 1)) missedHeartbeats = 2;
@@ -631,6 +637,7 @@
         bot.intervalSec = intervalSec;
         bot.latencyThresholdMs = latencyThresholdMs;
         bot.missedHeartbeats = missedHeartbeats;
+        bot.errorLogAlerts = logAlerts;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -652,6 +659,7 @@
           simulated: !endpoint,
           reliability: 0.85,
           muted: false,
+          errorLogAlerts: true,
           status: 'unknown',
           latency: null,
           httpStatus: null,
@@ -662,7 +670,8 @@
           latencyHistory: [],
           intervalSec: intervalSec,
           latencyThresholdMs: latencyThresholdMs,
-          missedHeartbeats: missedHeartbeats
+          missedHeartbeats: missedHeartbeats,
+          errorLogAlerts: logAlerts
         });
       }
       saveState();
@@ -913,7 +922,9 @@
       var text = await res.text();
       if (logView.botId === bot.id) {
         logView.hint = '';
-        addLogEntries(parseLogPayload(text));
+        var logEntries = parseLogPayload(text);
+        addLogEntries(logEntries);
+        checkLogErrorAlerts(bot, logEntries);
       }
     } catch (err) {
       if (logView.botId === bot.id) {
@@ -1010,6 +1021,7 @@
       var lines = [];
       for (var i = 0; i < count; i++) lines.push(simulateLogLine());
       addLogEntries(lines);
+      checkLogErrorAlerts(bot, lines);
       renderLogConsole();
     } else if (bot.logsUrl && Date.now() - logView.lastFetch > 4000) {
       fetchRealLogs(bot);
@@ -1677,7 +1689,9 @@
       var text = await res.text();
       if (detailView.botId === bot.id) {
         detailView.logHint = '';
-        addDetailLogs(parseLogPayload(text));
+        var detailEntries = parseLogPayload(text);
+        addDetailLogs(detailEntries);
+        checkLogErrorAlerts(bot, detailEntries);
       }
     } catch (err) {
       if (detailView.botId === bot.id) {
@@ -1932,6 +1946,7 @@
       var lines = [simulateLogLine()];
       if (Math.random() < 0.35) lines.push(simulateLogLine());
       addDetailLogs(lines);
+      checkLogErrorAlerts(bot, lines);
       renderDetail();
     } else if (bot.logsUrl && Date.now() - detailView.logLastFetch > 4000) {
       fetchDetailLogs(bot);
@@ -1998,6 +2013,25 @@
     }
   }
 
+  var LOG_ALERT_COOLDOWN = 15000;
+
+  function checkLogErrorAlerts(bot, entries) {
+    if (!bot || bot.errorLogAlerts === false || bot.muted) return;
+    if (!entries || !entries.length) return;
+    var lastError = null;
+    for (var i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].level === 'error') {
+        lastError = entries[i];
+        break;
+      }
+    }
+    if (!lastError) return;
+    var now = Date.now();
+    if (bot._lastLogAlert && now - bot._lastLogAlert < LOG_ALERT_COOLDOWN) return;
+    bot._lastLogAlert = now;
+    notifyAlert(bot, 'logerror', bot.name + ' logged an error', lastError.message);
+  }
+
   function renderNotifyButton() {
     if (!els.btnNotify) return;
     var supported = ('Notification' in window);
@@ -2036,6 +2070,7 @@
       simulated: !!bot.simulated,
       reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
       muted: !!bot.muted,
+      errorLogAlerts: bot.errorLogAlerts !== false,
       status: bot.status || 'unknown',
       latency: typeof bot.latency === 'number' ? bot.latency : null,
       httpStatus: bot.httpStatus === undefined ? null : bot.httpStatus,
