@@ -62,6 +62,7 @@
     forwardSave: document.getElementById('forward-save'),
     forwardTest: document.getElementById('forward-test'),
     forwardStatus: document.getElementById('forward-status'),
+    forwardQueue: document.getElementById('forward-queue'),
     digestEnabled: document.getElementById('digest-enabled'),
     digestFrequency: document.getElementById('digest-frequency'),
     digestSend: document.getElementById('digest-send'),
@@ -132,6 +133,7 @@
       digestEnabled: false,
       digestFrequency: 'daily',
       digestLastSent: 0,
+      webhookQueue: [],
       autoCheck: true
     };
   }
@@ -163,6 +165,10 @@
       if (typeof parsed.digestEnabled !== 'boolean') parsed.digestEnabled = false;
       if (parsed.digestFrequency !== 'daily' && parsed.digestFrequency !== 'weekly') parsed.digestFrequency = 'daily';
       if (typeof parsed.digestLastSent !== 'number') parsed.digestLastSent = 0;
+      if (!Array.isArray(parsed.webhookQueue)) parsed.webhookQueue = [];
+      parsed.webhookQueue = parsed.webhookQueue.filter(function (entry) {
+        return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
+      }).slice(0, 20);
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -2654,10 +2660,125 @@
     }
   }
 
+  var FORWARD_RETRY_DELAYS = [5000, 15000, 45000];
+
+  function renderForwardQueue() {
+    if (!els.forwardQueue) return;
+    var queue = Array.isArray(state.webhookQueue) ? state.webhookQueue : [];
+    if (!queue.length) {
+      els.forwardQueue.innerHTML = '';
+      return;
+    }
+    var now = Date.now();
+    els.forwardQueue.innerHTML =
+      '<div class="forward-queue-title">Queued deliveries (' + queue.length + ')</div>' +
+      queue.map(function (entry) {
+        var pending = entry.status === 'pending';
+        var meta;
+        if (pending) {
+          var secs = Math.max(0, Math.ceil(((entry.nextAt || now) - now) / 1000));
+          meta = 'Retry ' + ((entry.attempts || 0) + 1) + ' of ' + FORWARD_RETRY_DELAYS.length + ' in ' + secs + 's';
+        } else {
+          meta = 'Failed after ' + (entry.attempts || 0) + ' retries';
+        }
+        var title = (entry.payload && entry.payload.title) || 'Alert';
+        return (
+          '<div class="forward-queue-item ' + (pending ? 'pending' : 'failed') + '">' +
+            '<div class="forward-queue-body">' +
+              '<div class="forward-queue-head">' +
+                '<span class="forward-queue-badge ' + (pending ? 'pending' : 'failed') + '">' +
+                  (entry._retrying ? 'Sending…' : (pending ? 'Pending' : 'Failed')) +
+                '</span>' +
+                '<span class="forward-queue-name">' + esc(title) + '</span>' +
+              '</div>' +
+              '<div class="forward-queue-meta">' + esc(meta) + '</div>' +
+              (entry.lastError ? '<div class="forward-queue-error">' + esc(entry.lastError) + '</div>' : '') +
+            '</div>' +
+            '<button class="text-btn" data-action="retry-forward" data-id="' + esc(entry.id) + '"' +
+              (entry._retrying ? ' disabled' : '') + '>Retry</button>' +
+          '</div>'
+        );
+      }).join('');
+  }
+
+  function queueDelivery(url, payload, lastError) {
+    if (!Array.isArray(state.webhookQueue)) state.webhookQueue = [];
+    var serialized = JSON.stringify(payload);
+    var duplicate = state.webhookQueue.some(function (entry) {
+      return entry.status === 'pending' && entry.url === url && JSON.stringify(entry.payload) === serialized;
+    });
+    if (duplicate) return;
+    var now = Date.now();
+    state.webhookQueue.unshift({
+      id: uid(),
+      url: url,
+      payload: payload,
+      attempts: 0,
+      status: 'pending',
+      lastError: lastError || 'Delivery failed',
+      createdAt: now,
+      updatedAt: now,
+      nextAt: now + FORWARD_RETRY_DELAYS[0]
+    });
+    if (state.webhookQueue.length > 20) state.webhookQueue.length = 20;
+    saveState();
+    renderForwardQueue();
+  }
+
+  function removeQueueEntry(id) {
+    state.webhookQueue = (state.webhookQueue || []).filter(function (entry) {
+      return entry.id !== id;
+    });
+  }
+
+  async function retryDelivery(entry) {
+    if (entry._retrying) return;
+    entry._retrying = true;
+    renderForwardQueue();
+    var status = await postAlertWebhook(entry.url, entry.payload);
+    entry._retrying = false;
+    if (status.ok) {
+      var succeededAttempts = (entry.attempts || 0) + 1;
+      removeQueueEntry(entry.id);
+      forwardView.lastStatus = {
+        ok: true,
+        text: 'Queued delivery succeeded after ' + succeededAttempts + (succeededAttempts === 1 ? ' attempt' : ' attempts') + ' (' + status.text + ')',
+        time: Date.now()
+      };
+      renderForwardStatus();
+    } else {
+      entry.attempts = (entry.attempts || 0) + 1;
+      entry.lastError = status.text;
+      entry.updatedAt = Date.now();
+      if (entry.attempts >= FORWARD_RETRY_DELAYS.length) {
+        entry.status = 'failed';
+        entry.nextAt = 0;
+      } else {
+        entry.status = 'pending';
+        entry.nextAt = Date.now() + FORWARD_RETRY_DELAYS[entry.attempts];
+      }
+      forwardView.lastStatus = status;
+      renderForwardStatus();
+    }
+    saveState();
+    renderForwardQueue();
+  }
+
+  function forwardTick() {
+    if (!Array.isArray(state.webhookQueue) || !state.webhookQueue.length) return;
+    var now = Date.now();
+    state.webhookQueue.slice().forEach(function (entry) {
+      if (entry.status === 'pending' && entry.nextAt && entry.nextAt <= now && !entry._retrying) {
+        retryDelivery(entry);
+      }
+    });
+    renderForwardQueue();
+  }
+
   function forwardAlert(bot, type, title, message) {
     var url = state.alertWebhookUrl;
     if (!url) return;
-    postAlertWebhook(url, {
+    var payload = {
       title: title,
       message: message,
       text: title + ': ' + message,
@@ -2665,9 +2786,11 @@
       type: type,
       bot: bot ? bot.name : null,
       time: new Date().toISOString()
-    }).then(function (status) {
+    };
+    postAlertWebhook(url, payload).then(function (status) {
       forwardView.lastStatus = status;
       renderForwardStatus();
+      if (!status.ok) queueDelivery(url, payload, status.text);
     });
   }
 
@@ -2719,7 +2842,27 @@
     if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
     if (els.forwardSave) els.forwardSave.addEventListener('click', saveForwardUrl);
     if (els.forwardTest) els.forwardTest.addEventListener('click', sendForwardTest);
+    if (els.forwardQueue) {
+      els.forwardQueue.addEventListener('click', function (e) {
+        var target = e.target.closest('[data-action]');
+        if (!target) return;
+        if (target.getAttribute('data-action') !== 'retry-forward') return;
+        var id = target.getAttribute('data-id');
+        var entry = null;
+        for (var i = 0; i < state.webhookQueue.length; i++) {
+          if (state.webhookQueue[i].id === id) { entry = state.webhookQueue[i]; break; }
+        }
+        if (!entry) return;
+        entry.attempts = 0;
+        entry.status = 'pending';
+        entry.nextAt = Date.now();
+        saveState();
+        retryDelivery(entry);
+      });
+    }
     renderForwardStatus();
+    renderForwardQueue();
+    setInterval(forwardTick, 2000);
   }
 
   /* Scheduled summary digest */
@@ -2805,7 +2948,7 @@
     var summary = buildDigestSummary();
     var frequency = state.digestFrequency === 'weekly' ? 'weekly' : 'daily';
     var title = 'Fleet ' + frequency + ' digest';
-    var status = await postAlertWebhook(url, {
+    var digestPayload = {
       title: title,
       message: summary,
       text: title + '\n' + summary,
@@ -2814,11 +2957,14 @@
       frequency: frequency,
       bot: null,
       time: new Date().toISOString()
-    });
+    };
+    var status = await postAlertWebhook(url, digestPayload);
     digestView.lastStatus = status;
     if (status.ok) {
       state.digestLastSent = Date.now();
       saveState();
+    } else {
+      queueDelivery(url, digestPayload, status.text);
     }
     renderDigestStatus();
     digestView.sending = false;
@@ -2993,6 +3139,11 @@
       digestEnabled: data.digestEnabled === true,
       digestFrequency: data.digestFrequency === 'weekly' ? 'weekly' : 'daily',
       digestLastSent: typeof data.digestLastSent === 'number' ? data.digestLastSent : 0,
+      webhookQueue: Array.isArray(data.webhookQueue)
+        ? data.webhookQueue.filter(function (entry) {
+            return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
+          }).slice(0, 20)
+        : [],
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -3019,6 +3170,7 @@
       digestEnabled: state.digestEnabled,
       digestFrequency: state.digestFrequency,
       digestLastSent: state.digestLastSent,
+      webhookQueue: state.webhookQueue,
       autoCheck: state.autoCheck
     };
     try {
@@ -3085,6 +3237,7 @@
       closeWall();
       forwardView.lastStatus = null;
       renderForwardStatus();
+      renderForwardQueue();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
       digestView.lastStatus = null;
       updateDigestControls();
