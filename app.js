@@ -27,6 +27,7 @@
     cmdPresets: document.getElementById('cmd-presets'),
     cmdSavePreset: document.getElementById('cmd-save-preset'),
     incidentFilter: document.getElementById('incident-filter'),
+    btnExportIncidents: document.getElementById('btn-export-incidents'),
     bulkSelectAll: document.getElementById('bulk-select-all'),
     bulkCount: document.getElementById('bulk-count'),
     bulkCheck: document.getElementById('bulk-check'),
@@ -3183,12 +3184,71 @@
     });
   }
 
+  function csvEscape(value) {
+    var text = String(value === null || value === undefined ? '' : value);
+    if (/[",\r\n]/.test(text)) {
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+  }
+
+  function exportIncidentsCsv() {
+    var incidents = state.incidents.filter(function (inc) {
+      return incidentSeverityFilter === 'all' || incidentSeverity(inc) === incidentSeverityFilter;
+    });
+    if (!incidents.length) {
+      alert('No incidents to export.');
+      return;
+    }
+    var now = Date.now();
+    var rows = [['Severity', 'Bot', 'Start', 'End', 'Duration', 'Note', 'Resolution']];
+    incidents.forEach(function (inc) {
+      var ongoing = inc.endedAt === null;
+      var duration = ongoing
+        ? formatDuration(now - inc.startedAt)
+        : formatDuration(inc.endedAt - inc.startedAt);
+      rows.push([
+        incidentSeverity(inc),
+        inc.botName || '',
+        new Date(inc.startedAt).toISOString(),
+        ongoing ? '' : new Date(inc.endedAt).toISOString(),
+        duration,
+        inc.note || '',
+        inc.resolution || ''
+      ]);
+    });
+    var csv = '\uFEFF' + rows.map(function (row) {
+      return row.map(csvEscape).join(',');
+    }).join('\r\n') + '\r\n';
+    try {
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var suffix = incidentSeverityFilter === 'all' ? '' : '-' + incidentSeverityFilter;
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'incidents' + suffix + '-' + stamp + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {
+      alert('Could not export incidents.');
+    }
+  }
+
   function initIncidentFilter() {
     if (els.incidentFilter) {
       els.incidentFilter.addEventListener('change', function () {
         incidentSeverityFilter = els.incidentFilter.value || 'all';
         renderIncidents();
       });
+    }
+    if (els.btnExportIncidents) {
+      els.btnExportIncidents.addEventListener('click', exportIncidentsCsv);
     }
   }
 

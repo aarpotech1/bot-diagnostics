@@ -151,12 +151,15 @@
     <section class="panel">
       <div class="panel-head">
         <h2>Incident timeline</h2>
-        <select id="incident-filter" class="severity-filter" aria-label="Severity filter">
-          <option value="all">All severities</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </select>
+        <div class="incident-head-actions">
+          <select id="incident-filter" class="severity-filter" aria-label="Severity filter">
+            <option value="all">All severities</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <button class="ghost" id="btn-export-incidents" type="button">Export CSV</button>
+        </div>
       </div>
       <div id="incidents" class="incidents"></div>
     </section>
