@@ -44,6 +44,7 @@
     bulkUnmute: document.getElementById('bulk-unmute'),
     bulkEnv: document.getElementById('bulk-env'),
     bulkThresholds: document.getElementById('bulk-thresholds'),
+    bulkBudget: document.getElementById('bulk-budget'),
     bulkFeedback: document.getElementById('bulk-feedback'),
     undoDelaySelect: document.getElementById('undo-delay-select'),
     botSearch: document.getElementById('bot-search'),
@@ -828,6 +829,7 @@
     if (els.bulkUnmute) els.bulkUnmute.disabled = selectedCount === 0;
     if (els.bulkEnv) els.bulkEnv.disabled = selectedCount === 0;
     if (els.bulkThresholds) els.bulkThresholds.disabled = selectedCount === 0;
+    if (els.bulkBudget) els.bulkBudget.disabled = selectedCount === 0;
   }
 
   function renderCheckStrip(bot) {
@@ -5462,6 +5464,30 @@
     }
     if (els.bulkThresholds) {
       els.bulkThresholds.addEventListener('click', openBulkThresholdsModal);
+    }
+    if (els.bulkBudget) {
+      els.bulkBudget.addEventListener('click', function () {
+        var selected = state.bots.filter(function (bot) { return selectedBots[bot.id]; });
+        if (!selected.length) return;
+        var value = prompt(
+          'Command response budget in ms for ' + selected.length + ' selected ' + (selected.length === 1 ? 'bot' : 'bots') +
+          ' (0 turns it off):',
+          String(selected[0].responseBudgetMs || 0)
+        );
+        if (value === null) return;
+        var ms = parseInt(String(value).trim(), 10);
+        if (isNaN(ms) || ms < 0) {
+          showBulkFeedback('Enter a whole number of milliseconds (0 or more).');
+          return;
+        }
+        selected.forEach(function (bot) {
+          bot.responseBudgetMs = ms;
+        });
+        saveState();
+        render();
+        showBulkFeedback('Updated ' + selected.length + (selected.length === 1 ? ' bot' : ' bots') +
+          (ms > 0 ? ' — budget set to ' + ms + ' ms' : ' — budget turned off') + '.');
+      });
     }
   }
 
