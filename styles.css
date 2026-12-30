@@ -1777,6 +1777,31 @@ body.report-open {
   .maint-tag { color: #fbbf24; }
 }
 
+.incident-note {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.incident-note-label {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.incident-note.resolution .incident-note-label {
+  color: var(--online);
+}
+
+.incident-actions {
+  margin-top: 4px;
+}
+
+.incident-actions .text-btn {
+  font-size: 11px;
+  padding: 2px 0;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

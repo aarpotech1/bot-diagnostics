@@ -108,6 +108,10 @@
       if (!Array.isArray(parsed.events)) parsed.events = [];
       if (!Array.isArray(parsed.tests)) parsed.tests = [];
       if (!Array.isArray(parsed.incidents)) parsed.incidents = [];
+      parsed.incidents.forEach(function (inc) {
+        if (inc && typeof inc.note !== 'string') inc.note = '';
+        if (inc && typeof inc.resolution !== 'string') inc.resolution = '';
+      });
       if (!Array.isArray(parsed.webhookEvents)) parsed.webhookEvents = [];
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
@@ -512,12 +516,25 @@
       var meta = ongoing
         ? 'Ongoing for ' + duration + ' · started ' + timeAgo(inc.startedAt)
         : 'Duration ' + duration + ' · ended ' + timeAgo(inc.endedAt);
+      var noteHtml = '';
+      if (inc.note) {
+        noteHtml += '<div class="incident-note"><span class="incident-note-label">Note:</span> ' + esc(inc.note) + '</div>';
+      }
+      if (inc.resolution) {
+        noteHtml += '<div class="incident-note resolution"><span class="incident-note-label">Resolution:</span> ' + esc(inc.resolution) + '</div>';
+      }
+      noteHtml += '<div class="incident-actions">' +
+        '<button class="text-btn" data-action="edit-incident-note" data-id="' + esc(inc.id) + '">' +
+          ((inc.note || inc.resolution) ? 'Edit note' : 'Add note') +
+        '</button>' +
+      '</div>';
       return (
         '<div class="incident-item' + (ongoing ? ' ongoing' : '') + '">' +
           '<span class="dot ' + (ongoing ? 'offline' : 'online') + '" style="box-shadow:none"></span>' +
           '<div class="incident-body">' +
             '<div class="incident-title">' + esc(inc.botName) + (ongoing ? ' is down' : ' recovered') + '</div>' +
             '<div class="incident-meta">' + meta + '</div>' +
+            noteHtml +
           '</div>' +
         '</div>'
       );
@@ -845,6 +862,42 @@
     if (nameInput) nameInput.focus();
   }
 
+  function openIncidentNoteModal(inc) {
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="incident-note-form">' +
+          '<h3>Incident note</h3>' +
+          '<p class="hint">' +
+            esc(inc.botName) + ' · started ' + formatClock(inc.startedAt) +
+            (inc.endedAt === null ? ' · ongoing' : ' · ended ' + formatClock(inc.endedAt)) +
+          '</p>' +
+          '<div class="field">' +
+            '<label for="f-inc-note">Note</label>' +
+            '<textarea id="f-inc-note" name="note" placeholder="What happened or what to check">' + esc(inc.note || '') + '</textarea>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-inc-resolution">Resolution (optional)</label>' +
+            '<textarea id="f-inc-resolution" name="resolution" placeholder="How it was fixed">' + esc(inc.resolution || '') + '</textarea>' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Save note</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('incident-note-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var noteEl = document.getElementById('f-inc-note');
+      var resEl = document.getElementById('f-inc-resolution');
+      inc.note = noteEl ? noteEl.value.trim() : '';
+      inc.resolution = resEl ? resEl.value.trim() : '';
+      saveState();
+      closeModal();
+      render();
+    });
+  }
+
   function closeModal() {
     els.modalRoot.innerHTML = '';
   }
@@ -900,6 +953,15 @@
     }
     if (action === 'dismiss-toast' && id) {
       dismissToast(id);
+      return;
+    }
+    if (action === 'edit-incident-note' && id) {
+      for (var k = 0; k < state.incidents.length; k++) {
+        if (state.incidents[k].id === id) {
+          openIncidentNoteModal(state.incidents[k]);
+          break;
+        }
+      }
       return;
     }
   });
