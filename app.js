@@ -654,6 +654,7 @@
             '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
             '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
             '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
+            '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
             '<button class="text-btn danger" data-action="delete" data-id="' + bot.id + '">Delete</button>' +
           '</div>' +
         '</article>'
@@ -1152,6 +1153,24 @@
     });
   }
 
+  function duplicateBot(bot) {
+    var copy = serializeBot(bot);
+    copy.id = uid();
+    copy.name = bot.name + ' copy';
+    copy.status = 'unknown';
+    copy.latency = null;
+    copy.httpStatus = null;
+    copy.error = null;
+    copy.lastCheck = null;
+    copy.lastOk = null;
+    copy.onlineSince = null;
+    copy.latencyHistory = [];
+    copy.checkResults = [];
+    state.bots.push(copy);
+    saveState();
+    render();
+  }
+
   function closeModal() {
     els.modalRoot.innerHTML = '';
   }
@@ -1203,6 +1222,11 @@
       muteBot.muted = !muteBot.muted;
       saveState();
       render();
+      return;
+    }
+    if (action === 'duplicate' && id) {
+      var dupBot = findBot(id);
+      if (dupBot) duplicateBot(dupBot);
       return;
     }
     if (action === 'dismiss-toast' && id) {
@@ -2496,6 +2520,7 @@
               '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
               '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
               '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
+              '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
             '</div>' +
           '</section>' +
           '<div class="detail-tabs">' +
