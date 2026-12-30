@@ -40,6 +40,7 @@
     bulkMute: document.getElementById('bulk-mute'),
     bulkUnmute: document.getElementById('bulk-unmute'),
     bulkEnv: document.getElementById('bulk-env'),
+    bulkThresholds: document.getElementById('bulk-thresholds'),
     bulkFeedback: document.getElementById('bulk-feedback'),
     botSearch: document.getElementById('bot-search'),
     botSearchClear: document.getElementById('bot-search-clear'),
@@ -622,6 +623,7 @@
     if (els.bulkMute) els.bulkMute.disabled = selectedCount === 0;
     if (els.bulkUnmute) els.bulkUnmute.disabled = selectedCount === 0;
     if (els.bulkEnv) els.bulkEnv.disabled = selectedCount === 0;
+    if (els.bulkThresholds) els.bulkThresholds.disabled = selectedCount === 0;
   }
 
   function renderCheckStrip(bot) {
@@ -3940,6 +3942,97 @@
     }
   }
 
+  function showBulkFeedback(message) {
+    if (!els.bulkFeedback) return;
+    els.bulkFeedback.textContent = message;
+    clearTimeout(bulkFeedbackTimer);
+    bulkFeedbackTimer = setTimeout(function () {
+      if (els.bulkFeedback) els.bulkFeedback.textContent = '';
+    }, 5000);
+  }
+
+  function openBulkThresholdsModal() {
+    var selected = state.bots.filter(function (bot) { return selectedBots[bot.id]; });
+    if (!selected.length) return;
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="bulk-thresholds-form">' +
+          '<h3>Bulk thresholds</h3>' +
+          '<p class="hint">' + selected.length + ' selected ' + (selected.length === 1 ? 'bot' : 'bots') +
+            '. Leave a field blank to keep its current value.</p>' +
+          '<div class="field">' +
+            '<label for="f-bulk-latency">Latency limit (ms)</label>' +
+            '<input id="f-bulk-latency" name="bulkLatency" type="number" min="1" placeholder="Keep current">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-bulk-interval">Check interval (s)</label>' +
+            '<input id="f-bulk-interval" name="bulkInterval" type="number" min="5" placeholder="Keep current">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-bulk-missed">Missed heartbeats</label>' +
+            '<input id="f-bulk-missed" name="bulkMissed" type="number" min="1" placeholder="Keep current">' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Apply</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('bulk-thresholds-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var latEl = document.getElementById('f-bulk-latency');
+      var intEl = document.getElementById('f-bulk-interval');
+      var misEl = document.getElementById('f-bulk-missed');
+      var latRaw = latEl ? latEl.value.trim() : '';
+      var intRaw = intEl ? intEl.value.trim() : '';
+      var misRaw = misEl ? misEl.value.trim() : '';
+      var changes = [];
+      var latVal = null;
+      var intVal = null;
+      var misVal = null;
+      if (latRaw !== '') {
+        latVal = parseInt(latRaw, 10);
+        if (!(latVal >= 1)) {
+          alert('Latency limit must be at least 1 ms.');
+          return;
+        }
+        changes.push('latency limit');
+      }
+      if (intRaw !== '') {
+        intVal = parseInt(intRaw, 10);
+        if (!(intVal >= 5)) {
+          alert('Check interval must be at least 5 seconds.');
+          return;
+        }
+        changes.push('check interval');
+      }
+      if (misRaw !== '') {
+        misVal = parseInt(misRaw, 10);
+        if (!(misVal >= 1)) {
+          alert('Missed heartbeats must be at least 1.');
+          return;
+        }
+        changes.push('missed heartbeats');
+      }
+      if (!changes.length) {
+        closeModal();
+        return;
+      }
+      selected.forEach(function (bot) {
+        if (latVal !== null) bot.latencyThresholdMs = latVal;
+        if (intVal !== null) bot.intervalSec = intVal;
+        if (misVal !== null) bot.missedHeartbeats = misVal;
+      });
+      saveState();
+      closeModal();
+      render();
+      showBulkFeedback('Updated ' + selected.length + (selected.length === 1 ? ' bot' : ' bots') + ' (' + changes.join(', ') + ').');
+    });
+    var firstInput = document.getElementById('f-bulk-latency');
+    if (firstInput) firstInput.focus();
+  }
+
   function initBulkActions() {
     if (!els.bulkSelectAll) return;
     els.bulkSelectAll.addEventListener('change', function () {
@@ -3994,16 +4087,12 @@
         });
         saveState();
         render();
-        if (els.bulkFeedback) {
-          var message = 'Updated ' + selected.length + (selected.length === 1 ? ' bot' : ' bots') +
-            (env ? ' to ' + env : ' — environment cleared') + '.';
-          els.bulkFeedback.textContent = message;
-          clearTimeout(bulkFeedbackTimer);
-          bulkFeedbackTimer = setTimeout(function () {
-            if (els.bulkFeedback) els.bulkFeedback.textContent = '';
-          }, 5000);
-        }
+        showBulkFeedback('Updated ' + selected.length + (selected.length === 1 ? ' bot' : ' bots') +
+          (env ? ' to ' + env : ' — environment cleared') + '.');
       });
+    }
+    if (els.bulkThresholds) {
+      els.bulkThresholds.addEventListener('click', openBulkThresholdsModal);
     }
   }
 
