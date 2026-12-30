@@ -1353,6 +1353,53 @@ body.detail-open {
 .backup-feedback.ok { color: var(--online); }
 .backup-feedback.error { color: var(--offline); }
 
+.latency-chart-wrap {
+  margin-top: 12px;
+  background: var(--panel);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.latency-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.latency-chart-head strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.latency-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.latency-chart-empty {
+  padding: 12px 4px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.latency-base { stroke: currentColor; opacity: 0.15; }
+.latency-limit { stroke: #f59e0b; }
+.latency-limit-label { fill: #b45309; font-size: 8px; font-weight: 600; }
+.latency-line { stroke: #4f8cff; }
+.latency-spike { fill: #f59e0b; }
+.latency-last { fill: #4f8cff; }
+
+@media (prefers-color-scheme: dark) {
+  .latency-limit-label { fill: #fbbf24; }
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

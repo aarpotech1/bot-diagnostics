@@ -62,6 +62,7 @@
       lastCheck: null,
       lastOk: null,
       onlineSince: null,
+      latencyHistory: [],
       intervalSec: 30,
       latencyThresholdMs: 300,
       missedHeartbeats: 2
@@ -100,6 +101,7 @@
         if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
+        if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
       });
       return parsed;
     } catch (e) {
@@ -201,6 +203,11 @@
       bot.error = result.note || null;
       bot.lastOk = Date.now();
       if (prev !== 'online' || !bot.onlineSince) bot.onlineSince = Date.now();
+      if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
+      bot.latencyHistory.push({ t: Date.now(), ms: result.latency });
+      if (bot.latencyHistory.length > 60) {
+        bot.latencyHistory.splice(0, bot.latencyHistory.length - 60);
+      }
     } else {
       bot.status = 'offline';
       bot.latency = null;
@@ -647,6 +654,7 @@
           lastCheck: null,
           lastOk: null,
           onlineSince: null,
+          latencyHistory: [],
           intervalSec: intervalSec,
           latencyThresholdMs: latencyThresholdMs,
           missedHeartbeats: missedHeartbeats
@@ -1593,6 +1601,68 @@
     if (bot && !bot.simulated) fetchDetailLogs(bot);
   }
 
+  function renderLatencyChart(bot) {
+    var history = Array.isArray(bot.latencyHistory) ? bot.latencyHistory.slice(-60) : [];
+    var threshold = bot.latencyThresholdMs || 300;
+    if (!history.length) {
+      return '<div class="latency-chart-wrap">' +
+        '<div class="latency-chart-head"><strong>Latency trend</strong><span>No data yet</span></div>' +
+        '<div class="latency-chart-empty">Latency will be charted after the next health check.</div>' +
+      '</div>';
+    }
+    var W = 300;
+    var left = 6;
+    var right = 294;
+    var top = 8;
+    var bottom = 80;
+    var sum = 0;
+    var peak = 0;
+    history.forEach(function (p) {
+      sum += p.ms;
+      if (p.ms > peak) peak = p.ms;
+    });
+    var maxMs = Math.max(peak, threshold) * 1.15;
+    if (maxMs < 10) maxMs = 10;
+    function yFor(ms) {
+      return bottom - (ms / maxMs) * (bottom - top);
+    }
+    function xFor(i) {
+      return history.length === 1 ? (left + right) / 2 : left + (i / (history.length - 1)) * (right - left);
+    }
+    var pointCoords = history.map(function (p, i) {
+      return { x: xFor(i), y: yFor(p.ms), ms: p.ms };
+    });
+    var points = pointCoords.map(function (c) { return c.x.toFixed(1) + ',' + c.y.toFixed(1); }).join(' ');
+    var limitY = yFor(threshold).toFixed(1);
+    var spikes = '';
+    pointCoords.forEach(function (c) {
+      if (c.ms > threshold) {
+        spikes += '<circle class="latency-spike" cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="2.6"/>';
+      }
+    });
+    var last = pointCoords[pointCoords.length - 1];
+    var lastDot = '<circle class="latency-last" cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="2.4"/>';
+    var avg = Math.round(sum / history.length);
+    var label = 'Limit ' + threshold + ' ms';
+
+    return '<div class="latency-chart-wrap">' +
+      '<div class="latency-chart-head">' +
+        '<strong>Latency trend</strong>' +
+        '<span>last ' + history.length + (history.length === 1 ? ' check' : ' checks') + ' · avg ' + avg + ' ms · peak ' + Math.round(peak) + ' ms</span>' +
+      '</div>' +
+      '<svg class="latency-chart" viewBox="0 0 ' + W + ' 90" role="img" aria-label="Latency trend for ' + esc(bot.name) + '">' +
+        '<line class="latency-base" x1="' + left + '" y1="' + bottom + '" x2="' + right + '" y2="' + bottom + '" stroke-width="1"/>' +
+        '<line class="latency-limit" x1="' + left + '" y1="' + limitY + '" x2="' + right + '" y2="' + limitY + '" stroke-width="1" stroke-dasharray="4 3"/>' +
+        '<text class="latency-limit-label" x="' + right + '" y="' + (parseFloat(limitY) - 3).toFixed(1) + '" text-anchor="end">' + esc(label) + '</text>' +
+        (pointCoords.length > 1
+          ? '<polyline class="latency-line" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="' + points + '"/>'
+          : '') +
+        spikes +
+        lastDot +
+      '</svg>' +
+    '</div>';
+  }
+
   function renderDetail() {
     if (!detailView.botId) {
       els.detailRoot.innerHTML = '';
@@ -1715,6 +1785,7 @@
               '<div class="metric"><span class="metric-label">Uptime</span><span class="metric-value">' + uptime + '</span></div>' +
               '<div class="metric"><span class="metric-label">Last heartbeat</span><span class="metric-value">' + timeAgo(bot.lastCheck) + '</span></div>' +
             '</div>' +
+            renderLatencyChart(bot) +
             alertHtml +
             '<div class="detail-settings">' +
               '<span class="detail-setting">Check every ' + (bot.intervalSec || 30) + 's</span>' +
@@ -1863,6 +1934,11 @@
       lastCheck: bot.lastCheck || null,
       lastOk: bot.lastOk || null,
       onlineSince: bot.onlineSince || null,
+      latencyHistory: Array.isArray(bot.latencyHistory)
+        ? bot.latencyHistory.filter(function (p) {
+            return p && typeof p.ms === 'number' && typeof p.t === 'number';
+          }).slice(-60)
+        : [],
       intervalSec: typeof bot.intervalSec === 'number' && bot.intervalSec >= 5 ? bot.intervalSec : 30,
       latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
       missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2
