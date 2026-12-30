@@ -3,7 +3,7 @@
 
   var STORAGE_KEY = 'bot-diagnostics-v1';
   var CHECK_TIMEOUT = 8000;
-  var AUTO_INTERVAL = 30000;
+  var AUTO_TICK = 5000;
 
   var els = {
     stats: document.getElementById('stats'),
@@ -23,7 +23,8 @@
     cmdSend: document.getElementById('cmd-send'),
     cmdResult: document.getElementById('cmd-result'),
     cmdHistory: document.getElementById('cmd-history'),
-    cmdClear: document.getElementById('cmd-clear')
+    cmdClear: document.getElementById('cmd-clear'),
+    incidents: document.getElementById('incidents')
   };
 
   var state = loadState();
@@ -48,7 +49,11 @@
       httpStatus: null,
       error: null,
       lastCheck: null,
-      onlineSince: null
+      lastOk: null,
+      onlineSince: null,
+      intervalSec: 30,
+      latencyThresholdMs: 300,
+      missedHeartbeats: 2
     };
   }
 
@@ -61,6 +66,7 @@
       ],
       events: [],
       tests: [],
+      incidents: [],
       autoCheck: true
     };
   }
@@ -73,7 +79,14 @@
       if (!parsed || !Array.isArray(parsed.bots)) return defaultState();
       if (!Array.isArray(parsed.events)) parsed.events = [];
       if (!Array.isArray(parsed.tests)) parsed.tests = [];
+      if (!Array.isArray(parsed.incidents)) parsed.incidents = [];
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
+      parsed.bots.forEach(function (bot) {
+        if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
+        if (typeof bot.latencyThresholdMs !== 'number' || bot.latencyThresholdMs < 1) bot.latencyThresholdMs = 300;
+        if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
+        if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
+      });
       return parsed;
     } catch (e) {
       return defaultState();
@@ -139,6 +152,31 @@
     if (state.events.length > 100) state.events.length = 100;
   }
 
+  function startIncident(bot) {
+    var open = state.incidents.some(function (inc) {
+      return inc.botId === bot.id && inc.endedAt === null;
+    });
+    if (open) return;
+    state.incidents.unshift({
+      id: uid(),
+      botId: bot.id,
+      botName: bot.name,
+      startedAt: Date.now(),
+      endedAt: null
+    });
+    if (state.incidents.length > 100) state.incidents.length = 100;
+  }
+
+  function endIncident(bot) {
+    for (var i = 0; i < state.incidents.length; i++) {
+      var inc = state.incidents[i];
+      if (inc.botId === bot.id && inc.endedAt === null) {
+        inc.endedAt = Date.now();
+        break;
+      }
+    }
+  }
+
   function applyResult(bot, result) {
     var prev = bot.status;
     bot.lastCheck = Date.now();
@@ -147,6 +185,7 @@
       bot.latency = result.latency;
       bot.httpStatus = result.httpStatus === undefined ? null : result.httpStatus;
       bot.error = result.note || null;
+      bot.lastOk = Date.now();
       if (prev !== 'online' || !bot.onlineSince) bot.onlineSince = Date.now();
     } else {
       bot.status = 'offline';
@@ -157,6 +196,11 @@
     }
     if (prev !== 'unknown' && prev !== bot.status) {
       addEvent(bot, bot.status);
+    }
+    if (bot.status === 'offline' && prev !== 'offline') {
+      startIncident(bot);
+    } else if (bot.status === 'online' && prev === 'offline') {
+      endIncident(bot);
     }
   }
 
@@ -205,19 +249,25 @@
   }
 
   async function checkBot(bot) {
-    var result;
-    if (bot.simulated) {
-      var start = performance.now();
-      var wait = 60 + Math.random() * 260;
-      await delay(wait);
-      var online = Math.random() < (bot.reliability === undefined ? 0.85 : bot.reliability);
-      result = online
-        ? { ok: true, latency: Math.round(performance.now() - start), httpStatus: 200 }
-        : { ok: false, error: 'No response (simulated)' };
-    } else {
-      result = await probe(bot);
+    if (bot._checking) return;
+    bot._checking = true;
+    try {
+      var result;
+      if (bot.simulated) {
+        var start = performance.now();
+        var wait = 60 + Math.random() * 260;
+        await delay(wait);
+        var online = Math.random() < (bot.reliability === undefined ? 0.85 : bot.reliability);
+        result = online
+          ? { ok: true, latency: Math.round(performance.now() - start), httpStatus: 200 }
+          : { ok: false, error: 'No response (simulated)' };
+      } else {
+        result = await probe(bot);
+      }
+      applyResult(bot, result);
+    } finally {
+      bot._checking = false;
     }
-    applyResult(bot, result);
     saveState();
     render();
   }
@@ -251,20 +301,45 @@
       '<div class="stat-card"><span class="stat-value">' + state.bots.length + '</span><span class="stat-label">Bots</span></div>';
   }
 
+  function botAlerts(bot) {
+    var alerts = [];
+    var now = Date.now();
+    if (bot.status === 'offline') {
+      alerts.push({ type: 'down', label: 'Down' });
+      return alerts;
+    }
+    if (bot.status === 'online' && typeof bot.latency === 'number' && bot.latency > bot.latencyThresholdMs) {
+      alerts.push({ type: 'latency', label: 'Latency spike: ' + bot.latency + ' ms > ' + bot.latencyThresholdMs + ' ms' });
+    }
+    var intervalMs = (bot.intervalSec || 30) * 1000;
+    if (bot.lastOk && now - bot.lastOk > intervalMs * (bot.missedHeartbeats || 2)) {
+      alerts.push({ type: 'missed', label: 'Missed heartbeats' });
+    }
+    return alerts;
+  }
+
   function renderBots() {
     if (!state.bots.length) {
       els.botList.innerHTML = '<div class="empty">No bots yet. Add a bot to start checking its health.</div>';
       return;
     }
     els.botList.innerHTML = state.bots.map(function (bot) {
+      var alerts = botAlerts(bot);
+      var flagged = alerts.length > 0;
       var endpointLabel = bot.simulated ? 'Simulated bot' : esc(bot.endpoint);
       var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
       var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
       var errorLine = bot.error && bot.status !== 'online'
         ? '<div class="bot-error">' + esc(bot.error) + '</div>'
         : (bot.error ? '<div class="bot-error" style="color:var(--muted)">' + esc(bot.error) + '</div>' : '');
+      var alertLine = '';
+      if (flagged) {
+        alertLine = '<div class="alert-badges">' + alerts.map(function (alert) {
+          return '<span class="alert-badge ' + alert.type + '">' + esc(alert.label) + '</span>';
+        }).join('') + '</div>';
+      }
       return (
-        '<article class="bot-card ' + bot.status + '">' +
+        '<article class="bot-card ' + bot.status + (flagged ? ' flagged' : '') + '">' +
           '<div class="bot-top">' +
             '<div class="bot-id">' +
               '<span class="dot ' + bot.status + '"></span>' +
@@ -280,6 +355,7 @@
             '<div class="metric"><span class="metric-label">Uptime</span><span class="metric-value">' + uptime + '</span></div>' +
             '<div class="metric"><span class="metric-label">Last heartbeat</span><span class="metric-value">' + timeAgo(bot.lastCheck) + '</span></div>' +
           '</div>' +
+          alertLine +
           errorLine +
           '<div class="bot-actions">' +
             '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
@@ -307,10 +383,36 @@
     }).join('');
   }
 
+  function renderIncidents() {
+    if (!state.incidents.length) {
+      els.incidents.innerHTML = '<div class="empty">No incidents recorded. Downtime will appear here as an incident timeline.</div>';
+      return;
+    }
+    els.incidents.innerHTML = state.incidents.slice(0, 50).map(function (inc) {
+      var ongoing = inc.endedAt === null;
+      var duration = ongoing
+        ? formatDuration(Date.now() - inc.startedAt)
+        : formatDuration(inc.endedAt - inc.startedAt);
+      var meta = ongoing
+        ? 'Ongoing for ' + duration + ' · started ' + timeAgo(inc.startedAt)
+        : 'Duration ' + duration + ' · ended ' + timeAgo(inc.endedAt);
+      return (
+        '<div class="incident-item' + (ongoing ? ' ongoing' : '') + '">' +
+          '<span class="dot ' + (ongoing ? 'offline' : 'online') + '" style="box-shadow:none"></span>' +
+          '<div class="incident-body">' +
+            '<div class="incident-title">' + esc(inc.botName) + (ongoing ? ' is down' : ' recovered') + '</div>' +
+            '<div class="incident-meta">' + meta + '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
   function render() {
     renderStats();
     renderBots();
     renderHistory();
+    renderIncidents();
     els.summary.textContent = 'Monitoring ' + state.bots.length + (state.bots.length === 1 ? ' bot' : ' bots');
     els.autoCheck.checked = state.autoCheck;
     if (logView.botId && !findBot(logView.botId)) {
@@ -349,6 +451,20 @@
             '<label for="f-commandUrl">Command endpoint URL (optional)</label>' +
             '<input id="f-commandUrl" name="commandUrl" placeholder="https://mybot.example.com/command" value="' + esc(b.commandUrl || '') + '">' +
           '</div>' +
+          '<div class="field-row">' +
+            '<div class="field">' +
+              '<label for="f-interval">Check every (s)</label>' +
+              '<input id="f-interval" name="interval" type="number" min="5" value="' + (b.intervalSec || 30) + '">' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-latency">Latency limit (ms)</label>' +
+              '<input id="f-latency" name="latency" type="number" min="1" value="' + (b.latencyThresholdMs || 300) + '">' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-missed">Missed beats</label>' +
+              '<input id="f-missed" name="missed" type="number" min="1" value="' + (b.missedHeartbeats || 2) + '">' +
+            '</div>' +
+          '</div>' +
           '<div class="field">' +
             '<label for="f-token">Bearer token (optional)</label>' +
             '<input id="f-token" name="token" type="password" placeholder="Token for the health endpoint" value="' + esc(b.token) + '">' +
@@ -368,12 +484,21 @@
       var logsUrl = form.logsUrl.value.trim();
       var commandUrl = form.commandUrl.value.trim();
       var token = form.token.value.trim();
+      var intervalSec = parseInt(form.interval.value, 10);
+      var latencyThresholdMs = parseInt(form.latency.value, 10);
+      var missedHeartbeats = parseInt(form.missed.value, 10);
+      if (!(intervalSec >= 5)) intervalSec = 30;
+      if (!(latencyThresholdMs >= 1)) latencyThresholdMs = 300;
+      if (!(missedHeartbeats >= 1)) missedHeartbeats = 2;
       if (!name) return;
       if (editing) {
         bot.name = name;
         bot.token = token;
         bot.logsUrl = logsUrl;
         bot.commandUrl = commandUrl;
+        bot.intervalSec = intervalSec;
+        bot.latencyThresholdMs = latencyThresholdMs;
+        bot.missedHeartbeats = missedHeartbeats;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -398,7 +523,11 @@
           httpStatus: null,
           error: null,
           lastCheck: null,
-          onlineSince: null
+          lastOk: null,
+          onlineSince: null,
+          intervalSec: intervalSec,
+          latencyThresholdMs: latencyThresholdMs,
+          missedHeartbeats: missedHeartbeats
         });
       }
       saveState();
@@ -479,8 +608,16 @@
     }
     if (state.autoCheck) {
       autoTimer = setInterval(function () {
-        if (document.visibilityState === 'visible') checkAll();
-      }, AUTO_INTERVAL);
+        if (document.visibilityState !== 'visible') return;
+        var now = Date.now();
+        state.bots.forEach(function (bot) {
+          if (bot._checking) return;
+          var intervalMs = (bot.intervalSec || 30) * 1000;
+          if (!bot.lastCheck || now - bot.lastCheck >= intervalMs) {
+            checkBot(bot);
+          }
+        });
+      }, AUTO_TICK);
     }
   }
 
