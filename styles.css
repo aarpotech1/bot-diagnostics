@@ -1852,6 +1852,39 @@ body.report-open {
   color: var(--muted);
 }
 
+.forward-status {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 0;
+  word-break: break-word;
+}
+
+.forward-status:empty {
+  display: none;
+}
+
+.forward-status.ok {
+  color: var(--online);
+  background: var(--online-soft);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.forward-status.fail {
+  color: var(--offline);
+  background: var(--offline-soft);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
+.forward-status.info {
+  color: var(--muted);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

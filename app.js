@@ -43,7 +43,11 @@
     backupFeedback: document.getElementById('backup-feedback'),
     reportRoot: document.getElementById('report-root'),
     btnReport: document.getElementById('btn-report'),
-    envFilter: document.getElementById('env-filter')
+    envFilter: document.getElementById('env-filter'),
+    forwardUrl: document.getElementById('forward-url'),
+    forwardSave: document.getElementById('forward-save'),
+    forwardTest: document.getElementById('forward-test'),
+    forwardStatus: document.getElementById('forward-status')
   };
 
   var state = loadState();
@@ -101,6 +105,7 @@
         { id: uid(), name: 'Ping', text: '/ping' },
         { id: uid(), name: 'Status', text: '/status' }
       ],
+      alertWebhookUrl: '',
       autoCheck: true
     };
   }
@@ -123,6 +128,7 @@
       parsed.presets = parsed.presets.filter(function (p) {
         return p && typeof p.name === 'string' && typeof p.text === 'string';
       });
+      if (typeof parsed.alertWebhookUrl !== 'string') parsed.alertWebhookUrl = '';
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -2324,6 +2330,131 @@
         // System notifications are best-effort; in-page alerts always show.
       }
     }
+    forwardAlert(bot, type, title, message);
+  }
+
+  /* Alert webhook forwarding */
+  var forwardView = { lastStatus: null, sending: false };
+
+  function renderForwardStatus() {
+    if (!els.forwardStatus) return;
+    var status = forwardView.lastStatus;
+    if (!status) {
+      els.forwardStatus.textContent = '';
+      els.forwardStatus.className = 'forward-status';
+      return;
+    }
+    els.forwardStatus.textContent = 'Last delivery at ' + formatClock(status.time) + ': ' + status.text;
+    els.forwardStatus.className = 'forward-status ' + (status.ok ? 'ok' : 'fail');
+  }
+
+  async function postAlertWebhook(url, payload) {
+    var start = performance.now();
+    try {
+      var res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        mode: 'cors',
+        cache: 'no-store'
+      });
+      var text = await res.text();
+      var duration = Math.round(performance.now() - start);
+      if (!res.ok) {
+        return {
+          ok: false,
+          text: 'Delivery failed: HTTP ' + res.status + (text ? ' — ' + text.slice(0, 120) : ''),
+          time: Date.now()
+        };
+      }
+      return { ok: true, text: 'Delivered (HTTP ' + res.status + ' in ' + duration + ' ms)', time: Date.now() };
+    } catch (err) {
+      try {
+        var res2 = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          mode: 'no-cors',
+          cache: 'no-store'
+        });
+        var duration2 = Math.round(performance.now() - start);
+        return { ok: true, text: 'Delivered in ' + duration2 + ' ms (response hidden by CORS)', time: Date.now() };
+      } catch (err2) {
+        return {
+          ok: false,
+          text: 'Delivery failed: ' + (err && err.message ? err.message : 'unreachable'),
+          time: Date.now()
+        };
+      }
+    }
+  }
+
+  function forwardAlert(bot, type, title, message) {
+    var url = state.alertWebhookUrl;
+    if (!url) return;
+    postAlertWebhook(url, {
+      title: title,
+      message: message,
+      text: title + ': ' + message,
+      content: title + ' — ' + message,
+      type: type,
+      bot: bot ? bot.name : null,
+      time: new Date().toISOString()
+    }).then(function (status) {
+      forwardView.lastStatus = status;
+      renderForwardStatus();
+    });
+  }
+
+  function saveForwardUrl() {
+    var url = (els.forwardUrl.value || '').trim();
+    if (url && !/^https?:\/\//i.test(url)) {
+      forwardView.lastStatus = { ok: false, text: 'Enter a URL starting with http:// or https://', time: Date.now() };
+      renderForwardStatus();
+      return;
+    }
+    state.alertWebhookUrl = url;
+    saveState();
+    forwardView.lastStatus = {
+      ok: true,
+      text: url ? 'Webhook URL saved.' : 'Webhook forwarding turned off.',
+      time: Date.now()
+    };
+    renderForwardStatus();
+  }
+
+  async function sendForwardTest() {
+    if (forwardView.sending) return;
+    var url = (els.forwardUrl.value || '').trim();
+    if (!url || !/^https?:\/\//i.test(url)) {
+      forwardView.lastStatus = { ok: false, text: 'Enter a webhook URL starting with http:// or https:// first.', time: Date.now() };
+      renderForwardStatus();
+      return;
+    }
+    forwardView.sending = true;
+    els.forwardTest.disabled = true;
+    els.forwardTest.textContent = 'Sending…';
+    var status = await postAlertWebhook(url, {
+      title: 'Test alert',
+      message: 'This is a test alert from Bot Diagnostics.',
+      text: 'Test alert: This is a test alert from Bot Diagnostics.',
+      content: 'Test alert — This is a test alert from Bot Diagnostics.',
+      type: 'test',
+      bot: null,
+      time: new Date().toISOString()
+    });
+    forwardView.lastStatus = status;
+    renderForwardStatus();
+    forwardView.sending = false;
+    els.forwardTest.disabled = false;
+    els.forwardTest.textContent = 'Send test alert';
+  }
+
+  function initForward() {
+    if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
+    if (els.forwardSave) els.forwardSave.addEventListener('click', saveForwardUrl);
+    if (els.forwardTest) els.forwardTest.addEventListener('click', sendForwardTest);
+    renderForwardStatus();
   }
 
   var LOG_ALERT_COOLDOWN = 15000;
@@ -2435,6 +2566,7 @@
             return { id: p.id || uid(), name: p.name, text: p.text };
           })
         : [],
+      alertWebhookUrl: typeof data.alertWebhookUrl === 'string' ? data.alertWebhookUrl : '',
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -2456,6 +2588,7 @@
       incidents: state.incidents,
       webhookEvents: state.webhookEvents,
       presets: state.presets,
+      alertWebhookUrl: state.alertWebhookUrl,
       autoCheck: state.autoCheck
     };
     try {
@@ -2518,6 +2651,9 @@
       webhookView.testResult = null;
       detailView.botId = null;
       closeReport();
+      forwardView.lastStatus = null;
+      renderForwardStatus();
+      if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
       render();
       renderWebhookTestResult();
       if (state.bots.length) selectLogBot(state.bots[0].id);
@@ -2664,6 +2800,7 @@
   initWebhook();
   initDetail();
   initNotifications();
+  initForward();
   initBackup();
   initReport();
   initOverview();

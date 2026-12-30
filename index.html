@@ -139,6 +139,22 @@
 
     <section class="panel">
       <div class="panel-head">
+        <h2>Alert forwarding</h2>
+      </div>
+      <p class="hint">Forward alerts to a webhook URL, such as a chat channel webhook, so they reach you outside the dashboard.</p>
+      <div class="field">
+        <label for="forward-url">Webhook URL</label>
+        <input id="forward-url" type="url" placeholder="https://example.com/webhook" autocomplete="off">
+      </div>
+      <div class="backup-actions">
+        <button class="primary" id="forward-save" type="button">Save</button>
+        <button class="secondary" id="forward-test" type="button">Send test alert</button>
+      </div>
+      <div id="forward-status" class="forward-status" role="status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <h2>Backup &amp; restore</h2>
       </div>
       <p class="hint">Export your bots, thresholds, and history to a JSON file, or import one to restore your setup on this or another device.</p>
