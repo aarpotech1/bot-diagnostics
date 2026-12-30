@@ -3274,6 +3274,49 @@
     '</div>';
   }
 
+  function renderDetailActivityStrip(bot) {
+    var items = [];
+    state.events.forEach(function (ev) {
+      if (ev.botId === bot.id) {
+        items.push({
+          time: ev.time,
+          kind: 'status',
+          ok: ev.status === 'online',
+          label: ev.status === 'online' ? 'Went online' : 'Went offline'
+        });
+      }
+    });
+    state.tests.forEach(function (t) {
+      if (t.botId === bot.id) {
+        items.push({
+          time: t.time,
+          kind: 'test',
+          ok: t.ok,
+          label: (t.ok ? 'Test passed' : 'Test failed') + ': ' + (t.text || '')
+        });
+      }
+    });
+    items.sort(function (a, b) { return b.time - a.time; });
+    items = items.slice(0, 8);
+    var body;
+    if (!items.length) {
+      body = '<span class="activity-empty">No status changes or tests recorded yet.</span>';
+    } else {
+      body = items.map(function (it) {
+        return (
+          '<span class="activity-item" title="' + esc(it.label) + '">' +
+            '<span class="activity-dot ' + (it.ok ? 'ok' : (it.kind === 'test' ? 'fail' : 'warn')) + '"></span>' +
+            '<span>' + formatClock(it.time) + '</span>' +
+          '</span>'
+        );
+      }).join('');
+    }
+    return '<div class="activity-strip">' +
+      '<div class="activity-title">Recent activity</div>' +
+      '<div class="activity-items">' + body + '</div>' +
+    '</div>';
+  }
+
   function renderDetail() {
     if (!detailView.botId) {
       els.detailRoot.innerHTML = '';
@@ -3377,6 +3420,7 @@
           '<div class="detail-title">' + esc(bot.name) + '</div>' +
         '</header>' +
         '<div class="detail-body">' +
+          renderDetailActivityStrip(bot) +
           '<section class="panel detail-summary">' +
             '<div class="bot-top">' +
               '<div class="bot-id">' +
