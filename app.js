@@ -132,6 +132,7 @@
       intervalSec: 30,
       latencyThresholdMs: 300,
       missedHeartbeats: 2,
+      uptimeThreshold: 95,
       checkMethod: 'GET',
       checkHeaders: '',
       expectedStatus: 200,
@@ -224,6 +225,7 @@
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
         if (typeof bot.latencyThresholdMs !== 'number' || bot.latencyThresholdMs < 1) bot.latencyThresholdMs = 300;
         if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
+        if (typeof bot.uptimeThreshold !== 'number' || bot.uptimeThreshold < 1 || bot.uptimeThreshold > 100) bot.uptimeThreshold = 95;
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
@@ -632,9 +634,15 @@
       if (r.ok) passed++;
       return '<span class="check-sq ' + (r.ok ? 'ok' : 'fail') + '" title="' + (r.ok ? 'Passed' : 'Failed') + '"></span>';
     }).join('');
+    var pct = Math.round((passed / results.length) * 100);
+    var threshold = typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100
+      ? bot.uptimeThreshold
+      : 95;
+    var pctClass = pct < threshold ? 'low' : 'ok';
     return '<div class="check-strip" title="Last ' + results.length + ' checks">' +
       squares +
       '<span class="check-strip-label">' + passed + '/' + results.length + ' passed</span>' +
+      '<span class="uptime-pct ' + pctClass + '" title="Uptime below ' + threshold + '% is flagged">Uptime ' + pct + '%</span>' +
     '</div>';
   }
 
@@ -1023,6 +1031,10 @@
               '<input id="f-missed" name="missed" type="number" min="1" value="' + (b.missedHeartbeats || 2) + '">' +
             '</div>' +
           '</div>' +
+          '<div class="field">' +
+            '<label for="f-uptime-threshold">Uptime threshold (%)</label>' +
+            '<input id="f-uptime-threshold" name="uptimeThreshold" type="number" min="1" max="100" value="' + (b.uptimeThreshold || 95) + '">' +
+          '</div>' +
           '<div class="field-row two">' +
             '<div class="field">' +
               '<label for="f-maint-start">Maintenance start</label>' +
@@ -1071,6 +1083,8 @@
       var retryCount = parseInt((document.getElementById('f-retry-count') || {}).value, 10);
       if (isNaN(retryCount) || retryCount < 0) retryCount = 0;
       if (retryCount > 5) retryCount = 5;
+      var uptimeThreshold = parseInt((document.getElementById('f-uptime-threshold') || {}).value, 10);
+      if (!(uptimeThreshold >= 1 && uptimeThreshold <= 100)) uptimeThreshold = 95;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
@@ -1101,6 +1115,7 @@
         bot.checkHeaders = checkHeaders;
         bot.expectedStatus = expectedStatus;
         bot.retryCount = retryCount;
+        bot.uptimeThreshold = uptimeThreshold;
         bot.environment = environment;
         bot.owner = owner;
         bot.maintenanceStart = maintStart;
@@ -1149,6 +1164,7 @@
           checkHeaders: checkHeaders,
           expectedStatus: expectedStatus,
           retryCount: retryCount,
+          uptimeThreshold: uptimeThreshold,
           maintenanceStart: maintStart,
           maintenanceEnd: maintEnd
         });
@@ -3532,6 +3548,7 @@
       intervalSec: typeof bot.intervalSec === 'number' && bot.intervalSec >= 5 ? bot.intervalSec : 30,
       latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
       missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2,
+      uptimeThreshold: typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100 ? bot.uptimeThreshold : 95,
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
@@ -4322,6 +4339,7 @@
         intervalSec: interval,
         latencyThresholdMs: latency,
         missedHeartbeats: missed,
+        uptimeThreshold: 95,
         checkMethod: 'GET',
         checkHeaders: '',
         expectedStatus: 200,

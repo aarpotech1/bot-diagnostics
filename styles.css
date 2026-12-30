@@ -2791,6 +2791,17 @@ body.wall-open {
   font-size: 12px;
 }
 
+.uptime-pct {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.uptime-pct.low {
+  color: var(--offline);
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
