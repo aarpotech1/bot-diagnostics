@@ -16,6 +16,28 @@
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.05);
 }
 
+:root {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+button:focus-visible,
+a:focus-visible,
+label:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 :root[data-theme="dark"] {
   --bg: #0b0f14;
   --panel: #111821;
@@ -1639,6 +1661,45 @@ body.report-open {
 .report-empty {
   font-size: 13px;
   color: var(--muted);
+}
+
+@media (hover: hover) {
+  .primary:hover,
+  .wall-exit:hover {
+    filter: brightness(1.08);
+  }
+
+  .ghost:hover,
+  .text-btn:hover,
+  .secondary:hover,
+  .log-export-btn:hover,
+  .chip:hover,
+  .alert-chip:hover,
+  .overview-tile:hover {
+    opacity: 0.86;
+  }
+}
+
+@media (min-width: 1000px) {
+  main {
+    display: block;
+    column-count: 2;
+    column-gap: 16px;
+    max-width: 1180px;
+    padding: 20px 24px 40px;
+  }
+
+  main > section {
+    break-inside: avoid;
+    -webkit-column-break-inside: avoid;
+    margin-bottom: 16px;
+  }
+
+  .report-body,
+  .detail-body,
+  .alert-log-body {
+    max-width: 900px;
+  }
 }
 
 @media print {
