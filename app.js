@@ -63,6 +63,10 @@
     testStatus: document.getElementById('test-status'),
     testBody: document.getElementById('test-body'),
     testResult: document.getElementById('test-result'),
+    webhookSearch: document.getElementById('webhook-search'),
+    webhookClearFilters: document.getElementById('webhook-clear-filters'),
+    webhookMethodFilter: document.getElementById('webhook-method-filter'),
+    webhookStatusFilter: document.getElementById('webhook-status-filter'),
     detailRoot: document.getElementById('detail-root'),
     overview: document.getElementById('overview'),
     btnNotify: document.getElementById('btn-notify'),
@@ -2178,7 +2182,10 @@
     lastFetch: 0,
     hint: '',
     testResult: null,
-    testSending: false
+    testSending: false,
+    search: '',
+    method: 'all',
+    status: 'all'
   };
 
   function statusClass(status) {
@@ -2373,7 +2380,30 @@
       return;
     }
 
-    html += items.slice(0, 50).map(function (ev) {
+    var needle = (webhookView.search || '').trim().toLowerCase();
+    var filtered = items.filter(function (ev) {
+      if (webhookView.method !== 'all' && ev.method !== webhookView.method) return false;
+      if (webhookView.status !== 'all') {
+        var statusClassNum = Math.floor((ev.status || 0) / 100);
+        if (String(statusClassNum) !== webhookView.status) return false;
+      }
+      if (needle) {
+        var headersText = Object.keys(ev.headers || {}).map(function (key) {
+          return key + ' ' + ev.headers[key];
+        }).join(' ');
+        var haystack = [ev.method, ev.url, String(ev.status), ev.body || '', headersText].join('\n').toLowerCase();
+        if (haystack.indexOf(needle) === -1) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      html += '<div class="empty">No events match the current filters.</div>';
+      els.webhookList.innerHTML = html;
+      return;
+    }
+
+    html += filtered.slice(0, 50).map(function (ev) {
       var stClass = statusClass(ev.status);
       var method = ev.method.toLowerCase();
       var expanded = !!webhookView.expanded[ev.id];
@@ -2541,6 +2571,35 @@
   }
 
   function initWebhook() {
+    if (els.webhookSearch) {
+      els.webhookSearch.addEventListener('input', function () {
+        webhookView.search = els.webhookSearch.value;
+        renderWebhookList();
+      });
+    }
+    if (els.webhookMethodFilter) {
+      els.webhookMethodFilter.addEventListener('change', function () {
+        webhookView.method = els.webhookMethodFilter.value || 'all';
+        renderWebhookList();
+      });
+    }
+    if (els.webhookStatusFilter) {
+      els.webhookStatusFilter.addEventListener('change', function () {
+        webhookView.status = els.webhookStatusFilter.value || 'all';
+        renderWebhookList();
+      });
+    }
+    if (els.webhookClearFilters) {
+      els.webhookClearFilters.addEventListener('click', function () {
+        webhookView.search = '';
+        webhookView.method = 'all';
+        webhookView.status = 'all';
+        if (els.webhookSearch) els.webhookSearch.value = '';
+        if (els.webhookMethodFilter) els.webhookMethodFilter.value = 'all';
+        if (els.webhookStatusFilter) els.webhookStatusFilter.value = 'all';
+        renderWebhookList();
+      });
+    }
     els.testForm.addEventListener('submit', function (e) {
       e.preventDefault();
       sendWebhookTest();

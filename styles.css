@@ -2762,6 +2762,35 @@ body.wall-open {
   font-weight: 600;
 }
 
+.webhook-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.webhook-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.webhook-filter-row .log-search {
+  flex: 1;
+  min-width: 0;
+}
+
+.webhook-filter-row select {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

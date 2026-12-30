@@ -162,6 +162,29 @@
         </div>
         <div id="test-result" class="webhook-test-result" role="status"></div>
       </form>
+      <div class="webhook-filters">
+        <div class="webhook-filter-row">
+          <input id="webhook-search" class="log-search" type="search" placeholder="Search URL, body, or headers" autocomplete="off">
+          <button class="log-export-btn" id="webhook-clear-filters" type="button">Clear</button>
+        </div>
+        <div class="webhook-filter-row">
+          <select id="webhook-method-filter" aria-label="Method filter">
+            <option value="all">All methods</option>
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="PATCH">PATCH</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+          <select id="webhook-status-filter" aria-label="Status filter">
+            <option value="all">All statuses</option>
+            <option value="2">2xx success</option>
+            <option value="3">3xx redirect</option>
+            <option value="4">4xx client error</option>
+            <option value="5">5xx server error</option>
+          </select>
+        </div>
+      </div>
       <div id="webhook-list" class="webhook-list"></div>
     </section>
 
