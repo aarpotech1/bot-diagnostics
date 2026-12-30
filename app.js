@@ -59,6 +59,8 @@
     passcodeSettings: document.getElementById('passcode-settings'),
     passcodeFeedback: document.getElementById('passcode-feedback'),
     lockRoot: document.getElementById('lock-root'),
+    btnSearch: document.getElementById('btn-search'),
+    searchRoot: document.getElementById('search-root'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -943,6 +945,7 @@
     renderForwardOverrides();
     renderRetentionCounts();
     renderLogFilters();
+    if (searchView.open) renderGlobalSearch();
   }
 
   function openModal(bot) {
@@ -2713,9 +2716,9 @@
     renderDetail();
   }
 
-  function openDetail(botId) {
+  function openDetail(botId, tab) {
     detailView.botId = botId;
-    detailView.tab = 'logs';
+    detailView.tab = tab === 'tests' || tab === 'events' ? tab : 'logs';
     detailView.logEntries = [];
     detailView.logKeys = {};
     detailView.logHint = '';
@@ -3767,6 +3770,7 @@
       closeReport();
       closeAlertLog();
       closeWall();
+      closeSearch();
       sessionUnlocked = false;
       lockPin = '';
       lockError = '';
@@ -4889,6 +4893,183 @@
     }
   }
 
+  /* Global search */
+  var searchView = { open: false, query: '' };
+
+  function highlightText(text, query) {
+    var str = String(text === null || text === undefined ? '' : text);
+    if (!query) return esc(str);
+    var lower = str.toLowerCase();
+    var q = query.toLowerCase();
+    var out = '';
+    var i = 0;
+    while (i < str.length) {
+      var idx = lower.indexOf(q, i);
+      if (idx === -1) {
+        out += esc(str.slice(i));
+        break;
+      }
+      out += esc(str.slice(i, idx));
+      out += '<mark>' + esc(str.slice(idx, idx + q.length)) + '</mark>';
+      i = idx + q.length;
+    }
+    return out;
+  }
+
+  function buildSearchScreen() {
+    if (!els.searchRoot) return;
+    els.searchRoot.innerHTML =
+      '<div class="search-screen">' +
+        '<header class="search-header">' +
+          '<button class="detail-back" data-action="close-search" aria-label="Back">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
+          '</button>' +
+          '<input id="global-search-input" class="search-input" type="search" placeholder="Search bots, events, tests, incidents, webhooks" autocomplete="off">' +
+        '</header>' +
+        '<div class="search-body" id="search-results"></div>' +
+      '</div>';
+    document.body.classList.add('search-open');
+  }
+
+  function openSearch() {
+    searchView.open = true;
+    searchView.query = '';
+    buildSearchScreen();
+    renderGlobalSearch();
+    var input = document.getElementById('global-search-input');
+    if (input) input.focus();
+  }
+
+  function closeSearch() {
+    searchView.open = false;
+    searchView.query = '';
+    if (els.searchRoot) els.searchRoot.innerHTML = '';
+    document.body.classList.remove('search-open');
+  }
+
+  function renderGlobalSearch() {
+    if (!searchView.open) return;
+    if (!document.getElementById('search-results')) buildSearchScreen();
+    var container = document.getElementById('search-results');
+    if (!container) return;
+    var query = searchView.query.trim();
+    if (!query) {
+      container.innerHTML = '<div class="empty">Type to search across bots, status events, tests, incidents, and webhook events.</div>';
+      return;
+    }
+    var q = query.toLowerCase();
+    function has(value) {
+      return String(value === null || value === undefined ? '' : value).toLowerCase().indexOf(q) !== -1;
+    }
+    function section(title, items, renderItem) {
+      if (!items.length) return '';
+      return '<div class="search-group">' +
+        '<div class="search-group-title"><span>' + esc(title) + '</span><span>' + items.length + '</span></div>' +
+        items.slice(0, 10).map(renderItem).join('') +
+      '</div>';
+    }
+
+    var botResults = state.bots.filter(function (bot) {
+      return has(bot.name) || has(bot.environment) || has(bot.owner) || has(bot.simulated ? 'simulated' : buildCheckUrl(bot));
+    });
+    var statusEvents = state.events.filter(function (ev) {
+      return has(ev.botName) || has(ev.status);
+    });
+    var testResults = state.tests.filter(function (t) {
+      return has(t.botName) || has(t.text) || has(t.response) || has(t.error) || has(t.ok ? 'passed' : 'failed');
+    });
+    var incidentResults = state.incidents.filter(function (inc) {
+      return has(inc.botName) || has(inc.note) || has(inc.resolution) || has(incidentSeverity(inc));
+    });
+    var webhookResults = state.webhookEvents.filter(function (ev) {
+      return has(ev.botName) || has(ev.url) || has(ev.method) || has(ev.body) || has(ev.status);
+    });
+
+    var html = '';
+    html += section('Bots', botResults, function (bot) {
+      var metaParts = [bot.status];
+      if (bot.environment) metaParts.push(bot.environment);
+      if (bot.owner) metaParts.push('owner: ' + bot.owner);
+      return (
+        '<button type="button" class="search-result" data-action="search-result" data-bot="' + esc(bot.id) + '">' +
+          '<div class="search-result-title">' + highlightText(bot.name, query) + '</div>' +
+          '<div class="search-result-meta">' + esc(metaParts.join(' · ')) + '</div>' +
+        '</button>'
+      );
+    });
+    html += section('Status events', statusEvents, function (ev) {
+      return (
+        '<button type="button" class="search-result" data-action="search-result" data-bot="' + esc(ev.botId || '') + '">' +
+          '<div class="search-result-title">' + highlightText(ev.botName, query) + ' went ' + esc(ev.status) + '</div>' +
+          '<div class="search-result-meta">' + formatClock(ev.time) + ' · ' + timeAgo(ev.time) + '</div>' +
+        '</button>'
+      );
+    });
+    html += section('Tests', testResults, function (t) {
+      var detail = t.ok ? (t.response || '(empty response)') : (t.error || 'Request failed');
+      return (
+        '<button type="button" class="search-result" data-action="search-result" data-bot="' + esc(t.botId || '') + '" data-tab="tests">' +
+          '<div class="search-result-title">' + highlightText(t.text, query) + '</div>' +
+          '<div class="search-result-meta">' + (t.ok ? 'Passed' : 'Failed') + ' · ' + esc(t.botName) + ' · ' + t.duration + ' ms' + (detail ? ' · ' + esc(detail.slice(0, 80)) : '') + '</div>' +
+        '</button>'
+      );
+    });
+    html += section('Incidents', incidentResults, function (inc) {
+      var ongoing = inc.endedAt === null;
+      var note = inc.resolution || inc.note || '';
+      return (
+        '<button type="button" class="search-result" data-action="search-result" data-bot="' + esc(inc.botId || '') + '">' +
+          '<div class="search-result-title">' + highlightText(inc.botName, query) + (ongoing ? ' is down' : ' recovered') + '</div>' +
+          '<div class="search-result-meta">' + esc(incidentSeverity(inc)) + ' severity · ' + formatClock(inc.startedAt) +
+            (note ? ' · ' + highlightText(note, query) : '') + '</div>' +
+        '</button>'
+      );
+    });
+    html += section('Webhook events', webhookResults, function (ev) {
+      return (
+        '<button type="button" class="search-result" data-action="search-result" data-bot="' + esc(ev.botId || '') + '" data-tab="events">' +
+          '<div class="search-result-title">' + esc(ev.method) + ' ' + highlightText(ev.url, query) + '</div>' +
+          '<div class="search-result-meta">' + esc(ev.status) + ' · ' + formatClock(ev.time) + ' · ' + esc(ev.botName || '') + '</div>' +
+        '</button>'
+      );
+    });
+
+    if (!html) {
+      container.innerHTML = '<div class="empty">No results for "' + esc(query) + '".</div>';
+      return;
+    }
+    container.innerHTML = html;
+  }
+
+  function initSearch() {
+    if (els.btnSearch) els.btnSearch.addEventListener('click', openSearch);
+    if (els.searchRoot) {
+      els.searchRoot.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'global-search-input') {
+          searchView.query = e.target.value;
+          renderGlobalSearch();
+        }
+      });
+      els.searchRoot.addEventListener('click', function (e) {
+        var target = e.target.closest('[data-action]');
+        if (!target) return;
+        var action = target.getAttribute('data-action');
+        if (action === 'close-search') {
+          closeSearch();
+          return;
+        }
+        if (action === 'search-result') {
+          var botId = target.getAttribute('data-bot');
+          var tab = target.getAttribute('data-tab') || 'logs';
+          closeSearch();
+          if (botId && findBot(botId)) {
+            openDetail(botId, tab);
+          }
+        }
+      });
+    }
+  }
+
   function initPasscode() {
     if (els.lockRoot) {
       els.lockRoot.addEventListener('click', function (e) {
@@ -5035,6 +5216,7 @@
   initTheme();
   initRetention();
   initPasscode();
+  initSearch();
   applyRetention();
   renderCmdBotOptions();
   renderCmd();
