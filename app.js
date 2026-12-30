@@ -142,6 +142,7 @@
       latencyThresholdMs: 300,
       missedHeartbeats: 2,
       uptimeThreshold: 95,
+      escalationMinutes: 0,
       checkMethod: 'GET',
       checkHeaders: '',
       expectedStatus: 200,
@@ -244,6 +245,7 @@
         if (typeof bot.latencyThresholdMs !== 'number' || bot.latencyThresholdMs < 1) bot.latencyThresholdMs = 300;
         if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
         if (typeof bot.uptimeThreshold !== 'number' || bot.uptimeThreshold < 1 || bot.uptimeThreshold > 100) bot.uptimeThreshold = 95;
+        if (typeof bot.escalationMinutes !== 'number' || bot.escalationMinutes < 0) bot.escalationMinutes = 0;
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
@@ -330,6 +332,40 @@
     if (state.events.length > retentionLimit('events')) state.events.length = retentionLimit('events');
   }
 
+  function currentOpenIncident(bot) {
+    for (var i = 0; i < state.incidents.length; i++) {
+      var inc = state.incidents[i];
+      if (inc.botId === bot.id && inc.endedAt === null) return inc;
+    }
+    return null;
+  }
+
+  function checkEscalation(bot) {
+    if (!bot || bot.status !== 'offline') return;
+    var minutes = typeof bot.escalationMinutes === 'number' ? bot.escalationMinutes : 0;
+    if (!(minutes > 0)) return;
+    if (bot._escalationFired) return;
+    var inc = currentOpenIncident(bot);
+    if (!inc) return;
+    var downMs = Date.now() - inc.startedAt;
+    if (downMs < minutes * 60000) return;
+    bot._escalationFired = true;
+    if (bot.muted || isMaintenanceActive(bot)) return;
+    notifyAlert(
+      bot,
+      'down',
+      bot.name + ' is still down',
+      bot.name + ' has been down for ' + formatDuration(downMs) + '.'
+    );
+  }
+
+  function escalationTick() {
+    if (document.visibilityState !== 'visible') return;
+    state.bots.forEach(function (bot) {
+      if (bot.status === 'offline') checkEscalation(bot);
+    });
+  }
+
   function startIncident(bot) {
     var open = state.incidents.some(function (inc) {
       return inc.botId === bot.id && inc.endedAt === null;
@@ -390,14 +426,19 @@
     }
     if (bot.status === 'offline' && prev !== 'offline') {
       startIncident(bot);
+      bot._escalationFired = false;
       if (!bot.muted && !isMaintenanceActive(bot)) {
         notifyAlert(bot, 'down', bot.name + ' is down', bot.error || 'The bot is not responding.');
       }
     } else if (bot.status === 'online' && prev === 'offline') {
       endIncident(bot);
+      bot._escalationFired = false;
       if (!bot.muted && !isMaintenanceActive(bot)) {
         notifyAlert(bot, 'recover', bot.name + ' recovered', bot.name + ' is back online.');
       }
+    }
+    if (bot.status === 'offline') {
+      checkEscalation(bot);
     }
     if (bot.status === 'online') {
       var highLatency = typeof bot.latency === 'number' && bot.latency > bot.latencyThresholdMs;
@@ -1055,6 +1096,10 @@
             '<label for="f-uptime-threshold">Uptime threshold (%)</label>' +
             '<input id="f-uptime-threshold" name="uptimeThreshold" type="number" min="1" max="100" value="' + (b.uptimeThreshold || 95) + '">' +
           '</div>' +
+          '<div class="field">' +
+            '<label for="f-escalation">Escalation reminder after (minutes, 0 = off)</label>' +
+            '<input id="f-escalation" name="escalationMinutes" type="number" min="0" value="' + (typeof b.escalationMinutes === 'number' ? b.escalationMinutes : 0) + '">' +
+          '</div>' +
           '<div class="field-row two">' +
             '<div class="field">' +
               '<label for="f-maint-start">Maintenance start</label>' +
@@ -1105,6 +1150,8 @@
       if (retryCount > 5) retryCount = 5;
       var uptimeThreshold = parseInt((document.getElementById('f-uptime-threshold') || {}).value, 10);
       if (!(uptimeThreshold >= 1 && uptimeThreshold <= 100)) uptimeThreshold = 95;
+      var escalationMinutes = parseInt((document.getElementById('f-escalation') || {}).value, 10);
+      if (isNaN(escalationMinutes) || escalationMinutes < 0) escalationMinutes = 0;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
@@ -1136,6 +1183,7 @@
         bot.expectedStatus = expectedStatus;
         bot.retryCount = retryCount;
         bot.uptimeThreshold = uptimeThreshold;
+        bot.escalationMinutes = escalationMinutes;
         bot.environment = environment;
         bot.owner = owner;
         bot.maintenanceStart = maintStart;
@@ -1185,6 +1233,7 @@
           expectedStatus: expectedStatus,
           retryCount: retryCount,
           uptimeThreshold: uptimeThreshold,
+          escalationMinutes: escalationMinutes,
           maintenanceStart: maintStart,
           maintenanceEnd: maintEnd
         });
@@ -3735,6 +3784,7 @@
       latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
       missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2,
       uptimeThreshold: typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100 ? bot.uptimeThreshold : 95,
+      escalationMinutes: typeof bot.escalationMinutes === 'number' && bot.escalationMinutes >= 0 ? Math.floor(bot.escalationMinutes) : 0,
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
@@ -4635,6 +4685,7 @@
         latencyThresholdMs: latency,
         missedHeartbeats: missed,
         uptimeThreshold: 95,
+        escalationMinutes: 0,
         checkMethod: 'GET',
         checkHeaders: '',
         expectedStatus: 200,
@@ -5375,6 +5426,7 @@
   setupAutoCheck();
   checkAll();
   setInterval(render, 10000);
+  setInterval(escalationTick, 15000);
   if ('serviceWorker' in navigator) {
     try {
       navigator.serviceWorker.register('sw.js').catch(function () {});
