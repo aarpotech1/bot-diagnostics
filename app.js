@@ -24,7 +24,9 @@
     cmdResult: document.getElementById('cmd-result'),
     cmdHistory: document.getElementById('cmd-history'),
     cmdClear: document.getElementById('cmd-clear'),
-    incidents: document.getElementById('incidents')
+    incidents: document.getElementById('incidents'),
+    webhookBot: document.getElementById('webhook-bot'),
+    webhookList: document.getElementById('webhook-list')
   };
 
   var state = loadState();
@@ -41,6 +43,7 @@
       endpoint: endpoint,
       logsUrl: '',
       commandUrl: '',
+      eventsUrl: '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -67,6 +70,7 @@
       events: [],
       tests: [],
       incidents: [],
+      webhookEvents: [],
       autoCheck: true
     };
   }
@@ -80,6 +84,7 @@
       if (!Array.isArray(parsed.events)) parsed.events = [];
       if (!Array.isArray(parsed.tests)) parsed.tests = [];
       if (!Array.isArray(parsed.incidents)) parsed.incidents = [];
+      if (!Array.isArray(parsed.webhookEvents)) parsed.webhookEvents = [];
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -426,6 +431,11 @@
     }
     renderCmdBotOptions();
     renderCmd();
+    if (webhookView.botId && !findBot(webhookView.botId)) {
+      webhookView.botId = state.bots.length ? state.bots[0].id : null;
+    }
+    renderWebhookBotOptions();
+    renderWebhookList();
   }
 
   function openModal(bot) {
@@ -450,6 +460,10 @@
           '<div class="field">' +
             '<label for="f-commandUrl">Command endpoint URL (optional)</label>' +
             '<input id="f-commandUrl" name="commandUrl" placeholder="https://mybot.example.com/command" value="' + esc(b.commandUrl || '') + '">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-eventsUrl">Webhook events endpoint URL (optional)</label>' +
+            '<input id="f-eventsUrl" name="eventsUrl" placeholder="https://mybot.example.com/events" value="' + esc(b.eventsUrl || '') + '">' +
           '</div>' +
           '<div class="field-row">' +
             '<div class="field">' +
@@ -483,6 +497,7 @@
       var endpoint = form.endpoint.value.trim();
       var logsUrl = form.logsUrl.value.trim();
       var commandUrl = form.commandUrl.value.trim();
+      var eventsUrl = form.eventsUrl.value.trim();
       var token = form.token.value.trim();
       var intervalSec = parseInt(form.interval.value, 10);
       var latencyThresholdMs = parseInt(form.latency.value, 10);
@@ -496,6 +511,7 @@
         bot.token = token;
         bot.logsUrl = logsUrl;
         bot.commandUrl = commandUrl;
+        bot.eventsUrl = eventsUrl;
         bot.intervalSec = intervalSec;
         bot.latencyThresholdMs = latencyThresholdMs;
         bot.missedHeartbeats = missedHeartbeats;
@@ -515,6 +531,7 @@
           endpoint: endpoint || 'simulated://' + name.toLowerCase().replace(/\s+/g, '-'),
           logsUrl: logsUrl,
           commandUrl: commandUrl,
+          eventsUrl: eventsUrl,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -1085,11 +1102,311 @@
     if (state.bots.length) cmdView.botId = state.bots[0].id;
   }
 
+  /* Webhook and event inspection */
+  var webhookView = {
+    botId: null,
+    expanded: {},
+    lastFetch: 0,
+    hint: ''
+  };
+
+  function statusClass(status) {
+    if (!status) return '';
+    if (status >= 500) return 'err';
+    if (status >= 400) return 'warn';
+    if (status >= 200 && status < 300) return 'ok';
+    return '';
+  }
+
+  function eventKey(ev) {
+    return [ev.time, ev.method, ev.url, ev.status, ev.body].join('|');
+  }
+
+  function addWebhookEvent(bot, ev) {
+    var key = eventKey(ev);
+    var dup = state.webhookEvents.some(function (e) {
+      return e.botId === bot.id && e.key === key;
+    });
+    if (dup) return false;
+    var statusNum = typeof ev.status === 'number' ? ev.status : (parseInt(ev.status, 10) || 0);
+    state.webhookEvents.unshift({
+      id: uid(),
+      key: key,
+      botId: bot.id,
+      botName: bot.name,
+      time: typeof ev.time === 'number' ? ev.time : (ev.time ? Date.parse(ev.time) || Date.now() : Date.now()),
+      method: String(ev.method || 'POST').toUpperCase(),
+      url: String(ev.url || ev.path || '/webhook'),
+      status: statusNum,
+      headers: ev.headers && typeof ev.headers === 'object' ? ev.headers : {},
+      body: typeof ev.body === 'string' ? ev.body : (ev.body === undefined || ev.body === null ? '' : JSON.stringify(ev.body, null, 2)),
+      duration: typeof ev.duration === 'number' ? ev.duration : null,
+      replay: null
+    });
+    if (state.webhookEvents.length > 100) state.webhookEvents.length = 100;
+    return true;
+  }
+
+  function simulateWebhookEvent(bot) {
+    var methods = ['POST', 'POST', 'POST', 'GET', 'PUT'];
+    var method = methods[Math.floor(Math.random() * methods.length)];
+    var r = Math.random();
+    var status = r < 0.74 ? (Math.random() < 0.5 ? 200 : 201) : (r < 0.88 ? 400 : (r < 0.95 ? 404 : 500));
+    var payloads = [
+      { event: 'message', channel: 'general', user: 'u' + (1000 + Math.floor(Math.random() * 9000)), text: 'Hello bot' },
+      { event: 'member_join', guild: 'devs', user: 'u' + (1000 + Math.floor(Math.random() * 9000)) },
+      { event: 'reaction_add', message: 'm' + (100 + Math.floor(Math.random() * 900)), emoji: '🔥' },
+      { event: 'slash_command', command: '/status', user: 'u' + (1000 + Math.floor(Math.random() * 9000)) },
+      { event: 'deploy', service: 'api', version: '1.' + Math.floor(Math.random() * 20) + '.0' }
+    ];
+    var bodyObj = payloads[Math.floor(Math.random() * payloads.length)];
+    bodyObj.delivery_id = uid();
+    return {
+      time: Date.now(),
+      method: method,
+      url: '/webhook/' + String(bot.name || 'bot').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      status: status,
+      headers: {
+        'content-type': 'application/json',
+        'user-agent': 'Webhook-Sender/1.0',
+        'x-webhook-event': bodyObj.event
+      },
+      body: JSON.stringify(bodyObj, null, 2),
+      duration: 20 + Math.round(Math.random() * 260)
+    };
+  }
+
+  async function fetchBotEvents(bot) {
+    if (!bot.eventsUrl || bot._fetchingEvents) return;
+    bot._fetchingEvents = true;
+    try {
+      var headers = {};
+      if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+      var start = performance.now();
+      var res = await fetch(bot.eventsUrl, { method: 'GET', headers: headers, mode: 'cors', cache: 'no-store' });
+      var fetchDuration = Math.round(performance.now() - start);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var data = await res.json();
+      var items = Array.isArray(data) ? data : (data && Array.isArray(data.events) ? data.events : []);
+      var changed = false;
+      items.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        if (item.duration === undefined) item.duration = fetchDuration;
+        if (!item.time && !item.timestamp) item.time = Date.now();
+        if (!item.time && item.timestamp) item.time = item.timestamp;
+        if (addWebhookEvent(bot, item)) changed = true;
+      });
+      if (changed) saveState();
+      if (webhookView.botId === bot.id) webhookView.hint = '';
+    } catch (err) {
+      if (webhookView.botId === bot.id) {
+        webhookView.hint = 'Could not fetch events: ' + (err && err.message ? err.message : 'unreachable');
+      }
+    }
+    bot._fetchingEvents = false;
+    webhookView.lastFetch = Date.now();
+    renderWebhookList();
+  }
+
+  async function replayWebhookEvent(ev) {
+    var bot = findBot(ev.botId);
+    if (!bot) return;
+    var start = performance.now();
+    if (bot.simulated || !/^https?:/i.test(ev.url)) {
+      await delay(80 + Math.random() * 200);
+      var r = Math.random();
+      var status = r < 0.85 ? (ev.status >= 200 && ev.status < 300 ? 200 : (ev.status || 200)) : 500;
+      ev.replay = {
+        time: Date.now(),
+        ok: status < 400,
+        status: status,
+        duration: Math.round(performance.now() - start),
+        error: status >= 400 ? 'HTTP ' + status : null
+      };
+    } else {
+      try {
+        var headers = {};
+        if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+        if (ev.headers) {
+          Object.keys(ev.headers).forEach(function (key) {
+            if (key.toLowerCase() !== 'authorization' && key.toLowerCase() !== 'host' && key.toLowerCase() !== 'content-length') {
+              headers[key] = ev.headers[key];
+            }
+          });
+        }
+        var body = (ev.method === 'GET' || ev.method === 'HEAD') ? undefined : ev.body;
+        var res = await fetch(ev.url, {
+          method: ev.method,
+          headers: headers,
+          body: body,
+          mode: 'cors',
+          cache: 'no-store'
+        });
+        ev.replay = {
+          time: Date.now(),
+          ok: res.ok,
+          status: res.status,
+          duration: Math.round(performance.now() - start),
+          error: res.ok ? null : 'HTTP ' + res.status
+        };
+      } catch (err) {
+        ev.replay = {
+          time: Date.now(),
+          ok: false,
+          status: null,
+          duration: Math.round(performance.now() - start),
+          error: err && err.message ? err.message : 'Replay failed'
+        };
+      }
+    }
+    saveState();
+    renderWebhookList();
+  }
+
+  function renderWebhookBotOptions() {
+    if (!state.bots.length) {
+      els.webhookBot.innerHTML = '<option value="">No bots</option>';
+      els.webhookBot.disabled = true;
+      return;
+    }
+    els.webhookBot.disabled = false;
+    var selected = webhookView.botId || state.bots[0].id;
+    els.webhookBot.innerHTML = state.bots.map(function (bot) {
+      return '<option value="' + esc(bot.id) + '">' + esc(bot.name) + '</option>';
+    }).join('');
+    els.webhookBot.value = selected;
+  }
+
+  function renderWebhookList() {
+    var bot = webhookView.botId ? findBot(webhookView.botId) : null;
+    els.webhookBot.value = webhookView.botId || (state.bots[0] ? state.bots[0].id : '');
+
+    if (!bot) {
+      els.webhookList.innerHTML = '<div class="empty">Add a bot to inspect its webhook events.</div>';
+      return;
+    }
+
+    var items = state.webhookEvents.filter(function (e) { return e.botId === bot.id; });
+    var html = '';
+
+    if (webhookView.hint) {
+      html += '<div class="webhook-hint">' + esc(webhookView.hint) + '</div>';
+    }
+
+    if (!items.length) {
+      var msg = (!bot.simulated && !bot.eventsUrl)
+        ? 'No events endpoint set for this bot. Use Edit bot to add one.'
+        : 'Waiting for incoming webhook requests and bot events…';
+      html += '<div class="empty">' + msg + '</div>';
+      els.webhookList.innerHTML = html;
+      return;
+    }
+
+    html += items.slice(0, 50).map(function (ev) {
+      var stClass = statusClass(ev.status);
+      var method = ev.method.toLowerCase();
+      var expanded = !!webhookView.expanded[ev.id];
+      var headerLines = Object.keys(ev.headers || {}).map(function (key) {
+        return key + ': ' + ev.headers[key];
+      }).join('\n') || '(no headers)';
+      var preview = ev.body.length > 180 ? ev.body.slice(0, 180) + '…' : ev.body;
+      var metaParts = [];
+      if (ev.duration !== null) metaParts.push(ev.duration + ' ms');
+      metaParts.push(Object.keys(ev.headers || {}).length + ' headers');
+      metaParts.push(ev.body.length + ' B body');
+      var replayHtml = '';
+      if (ev.replay) {
+        replayHtml = '<span class="replay-result ' + (ev.replay.ok ? 'ok' : 'fail') + '">' +
+          'Replayed ' + formatClock(ev.replay.time) + ' · ' +
+          (ev.replay.status !== null ? ev.replay.status + ' · ' : '') +
+          ev.replay.duration + ' ms' +
+          (ev.replay.error ? ' · ' + esc(ev.replay.error) : '') +
+          '</span>';
+      }
+      return (
+        '<div class="event-item ' + stClass + '">' +
+          '<div class="event-main">' +
+            '<span class="method-badge ' + method + '">' + esc(ev.method) + '</span>' +
+            '<span class="event-url">' + esc(ev.url) + '</span>' +
+            '<span class="status-badge ' + stClass + '">' + (ev.status || '—') + '</span>' +
+            '<span class="event-time">' + formatClock(ev.time) + '</span>' +
+          '</div>' +
+          '<div class="event-meta">' + metaParts.join(' · ') + '</div>' +
+          (ev.body ? '<pre class="event-preview">' + esc(preview) + '</pre>' : '') +
+          '<div class="event-actions">' +
+            '<button class="text-btn" data-action="toggle-event" data-id="' + ev.id + '">' + (expanded ? 'Hide details' : 'Details') + '</button>' +
+            '<button class="text-btn" data-action="replay-event" data-id="' + ev.id + '">Replay</button>' +
+            replayHtml +
+          '</div>' +
+          (expanded
+            ? '<div class="event-details">' +
+                '<div class="event-detail-label">Headers</div>' +
+                '<pre class="event-headers">' + esc(headerLines) + '</pre>' +
+                '<div class="event-detail-label">Body</div>' +
+                '<pre class="event-full-body">' + esc(ev.body || '(empty body)') + '</pre>' +
+              '</div>'
+            : '') +
+        '</div>'
+      );
+    }).join('');
+
+    els.webhookList.innerHTML = html;
+  }
+
+  function webhookTick() {
+    if (document.visibilityState !== 'visible') return;
+    var simBots = state.bots.filter(function (b) { return b.simulated; });
+    if (simBots.length && Math.random() < 0.55) {
+      var bot = simBots[Math.floor(Math.random() * simBots.length)];
+      addWebhookEvent(bot, simulateWebhookEvent(bot));
+      saveState();
+      renderWebhookList();
+    }
+    var now = Date.now();
+    if (now - webhookView.lastFetch > 4000) {
+      webhookView.lastFetch = now;
+      state.bots.forEach(function (b) {
+        if (!b.simulated && b.eventsUrl) fetchBotEvents(b);
+      });
+    }
+  }
+
+  function initWebhook() {
+    els.webhookBot.addEventListener('change', function () {
+      webhookView.botId = els.webhookBot.value || null;
+      webhookView.hint = '';
+      renderWebhookList();
+    });
+    els.webhookList.addEventListener('click', function (e) {
+      var target = e.target.closest('[data-action]');
+      if (!target) return;
+      var action = target.getAttribute('data-action');
+      var id = target.getAttribute('data-id');
+      var ev = null;
+      for (var i = 0; i < state.webhookEvents.length; i++) {
+        if (state.webhookEvents[i].id === id) { ev = state.webhookEvents[i]; break; }
+      }
+      if (!ev) return;
+      if (action === 'toggle-event') {
+        if (webhookView.expanded[ev.id]) delete webhookView.expanded[ev.id];
+        else webhookView.expanded[ev.id] = true;
+        renderWebhookList();
+      } else if (action === 'replay-event') {
+        replayWebhookEvent(ev);
+      }
+    });
+    if (state.bots.length) webhookView.botId = state.bots[0].id;
+    setInterval(webhookTick, 2500);
+  }
+
   render();
   initLogs();
   initCommandTester();
+  initWebhook();
   renderCmdBotOptions();
   renderCmd();
+  renderWebhookBotOptions();
+  renderWebhookList();
   setupAutoCheck();
   checkAll();
   setInterval(render, 10000);
