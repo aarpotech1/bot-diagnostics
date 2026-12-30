@@ -4,6 +4,7 @@
   var STORAGE_KEY = 'bot-diagnostics-v1';
   var CHECK_TIMEOUT = 8000;
   var AUTO_TICK = 5000;
+  var RETRY_DELAY_MS = 1500;
 
   var els = {
     stats: document.getElementById('stats'),
@@ -105,6 +106,7 @@
       checkMethod: 'GET',
       checkHeaders: '',
       expectedStatus: 200,
+      retryCount: 2,
       maintenanceStart: '',
       maintenanceEnd: ''
     };
@@ -179,6 +181,8 @@
         if (typeof bot.checkPath !== 'string') bot.checkPath = '';
         if (typeof bot.checkQuery !== 'string') bot.checkQuery = '';
         if (typeof bot.expectedStatus !== 'number' || bot.expectedStatus < 100 || bot.expectedStatus > 599) bot.expectedStatus = 200;
+        if (typeof bot.retryCount !== 'number' || bot.retryCount < 0 || bot.retryCount > 5) bot.retryCount = 2;
+        bot.retryCount = Math.floor(bot.retryCount);
         if (typeof bot.environment !== 'string') bot.environment = '';
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
         if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
@@ -432,22 +436,38 @@
     }
   }
 
+  async function attemptCheck(bot) {
+    if (bot.simulated) {
+      var start = performance.now();
+      var wait = 60 + Math.random() * 260;
+      await delay(wait);
+      var online = Math.random() < (bot.reliability === undefined ? 0.85 : bot.reliability);
+      return online
+        ? { ok: true, latency: Math.round(performance.now() - start), httpStatus: 200 }
+        : { ok: false, error: 'No response (simulated)' };
+    }
+    return probe(bot);
+  }
+
+  async function runCheckWithRetries(bot) {
+    var retries = typeof bot.retryCount === 'number' ? Math.floor(bot.retryCount) : 2;
+    if (retries < 0) retries = 0;
+    if (retries > 5) retries = 5;
+    var result = await attemptCheck(bot);
+    var attempt = 0;
+    while (!result.ok && attempt < retries) {
+      attempt++;
+      await delay(RETRY_DELAY_MS);
+      result = await attemptCheck(bot);
+    }
+    return result;
+  }
+
   async function checkBot(bot) {
     if (bot._checking) return;
     bot._checking = true;
     try {
-      var result;
-      if (bot.simulated) {
-        var start = performance.now();
-        var wait = 60 + Math.random() * 260;
-        await delay(wait);
-        var online = Math.random() < (bot.reliability === undefined ? 0.85 : bot.reliability);
-        result = online
-          ? { ok: true, latency: Math.round(performance.now() - start), httpStatus: 200 }
-          : { ok: false, error: 'No response (simulated)' };
-      } else {
-        result = await probe(bot);
-      }
+      var result = await runCheckWithRetries(bot);
       applyResult(bot, result);
     } finally {
       bot._checking = false;
@@ -905,6 +925,10 @@
               '<label for="f-expected">Expected status</label>' +
               '<input id="f-expected" name="expectedStatus" type="number" min="100" max="599" value="' + (b.expectedStatus || 200) + '">' +
             '</div>' +
+            '<div class="field">' +
+              '<label for="f-retry-count">Retries</label>' +
+              '<input id="f-retry-count" name="retryCount" type="number" min="0" max="5" value="' + (typeof b.retryCount === 'number' ? b.retryCount : 2) + '">' +
+            '</div>' +
           '</div>' +
           '<div class="field">' +
             '<label for="f-headers">Custom headers (one per line, Name: Value)</label>' +
@@ -968,6 +992,9 @@
       if (checkMethod !== 'GET' && checkMethod !== 'HEAD' && checkMethod !== 'POST') checkMethod = 'GET';
       var expectedStatus = parseInt((document.getElementById('f-expected') || {}).value, 10);
       if (!(expectedStatus >= 100 && expectedStatus <= 599)) expectedStatus = 200;
+      var retryCount = parseInt((document.getElementById('f-retry-count') || {}).value, 10);
+      if (isNaN(retryCount) || retryCount < 0) retryCount = 0;
+      if (retryCount > 5) retryCount = 5;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var maintStart = ((document.getElementById('f-maint-start') || {}).value || '').trim();
@@ -995,6 +1022,7 @@
         bot.checkMethod = checkMethod;
         bot.checkHeaders = checkHeaders;
         bot.expectedStatus = expectedStatus;
+        bot.retryCount = retryCount;
         bot.environment = environment;
         bot.maintenanceStart = maintStart;
         bot.maintenanceEnd = maintEnd;
@@ -1039,6 +1067,7 @@
           checkMethod: checkMethod,
           checkHeaders: checkHeaders,
           expectedStatus: expectedStatus,
+          retryCount: retryCount,
           maintenanceStart: maintStart,
           maintenanceEnd: maintEnd
         });
@@ -2922,6 +2951,7 @@
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
+      retryCount: typeof bot.retryCount === 'number' && bot.retryCount >= 0 && bot.retryCount <= 5 ? Math.floor(bot.retryCount) : 2,
       maintenanceStart: typeof bot.maintenanceStart === 'string' ? bot.maintenanceStart : '',
       maintenanceEnd: typeof bot.maintenanceEnd === 'string' ? bot.maintenanceEnd : ''
     };
