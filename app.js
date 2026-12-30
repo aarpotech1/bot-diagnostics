@@ -88,6 +88,7 @@
       commandUrl: '',
       eventsUrl: '',
       environment: environment || '',
+      owner: '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -191,6 +192,7 @@
         if (typeof bot.retryCount !== 'number' || bot.retryCount < 0 || bot.retryCount > 5) bot.retryCount = 2;
         bot.retryCount = Math.floor(bot.retryCount);
         if (typeof bot.environment !== 'string') bot.environment = '';
+        if (typeof bot.owner !== 'string') bot.owner = '';
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
         if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
       });
@@ -633,6 +635,7 @@
               '<div>' +
                 '<div class="bot-name">' + esc(bot.name) + '</div>' +
                 '<div class="bot-endpoint">' + endpointLabel + '</div>' +
+                (bot.owner ? '<div class="bot-owner">Owner: ' + esc(bot.owner) + '</div>' : '') +
               '</div>' +
             '</div>' +
             '<span class="bot-top-right">' +
@@ -892,6 +895,10 @@
             '</datalist>' +
           '</div>' +
           '<div class="field">' +
+            '<label for="f-owner">Owner / contact (optional)</label>' +
+            '<input id="f-owner" name="owner" placeholder="Alex" value="' + esc(b.owner || '') + '">' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="f-endpoint">Base URL</label>' +
             '<input id="f-endpoint" name="endpoint" placeholder="https://mybot.example.com" value="' + esc(b.endpoint) + '">' +
           '</div>' +
@@ -1005,6 +1012,7 @@
       if (retryCount > 5) retryCount = 5;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
+      var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
       var maintStart = ((document.getElementById('f-maint-start') || {}).value || '').trim();
       var maintEnd = ((document.getElementById('f-maint-end') || {}).value || '').trim();
       if (parseTimeMinutes(maintStart) === null || parseTimeMinutes(maintEnd) === null) {
@@ -1032,6 +1040,7 @@
         bot.expectedStatus = expectedStatus;
         bot.retryCount = retryCount;
         bot.environment = environment;
+        bot.owner = owner;
         bot.maintenanceStart = maintStart;
         bot.maintenanceEnd = maintEnd;
         if (endpoint !== bot.endpoint) {
@@ -1054,6 +1063,7 @@
           commandUrl: commandUrl,
           eventsUrl: eventsUrl,
           environment: environment,
+          owner: owner,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -2531,6 +2541,7 @@
                 '<div>' +
                   '<div class="bot-name">' + esc(bot.name) + '</div>' +
                   '<div class="bot-endpoint">' + endpointLabel + '</div>' +
+                  (bot.owner ? '<div class="bot-owner">Owner: ' + esc(bot.owner) + '</div>' : '') +
                 '</div>' +
               '</div>' +
               '<span class="bot-top-right">' +
@@ -2947,7 +2958,7 @@
         alertItems.push(bot.name + ': ' + alert.label);
       });
       var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
-      return '- ' + bot.name + ' (' + bot.status + ', ' + latency + ')';
+      return '- ' + bot.name + (bot.owner ? ' [owner: ' + bot.owner + ']' : '') + ' (' + bot.status + ', ' + latency + ')';
     });
     var incidentLines = state.incidents.slice(0, 5).map(function (inc) {
       var ongoing = inc.endedAt === null;
@@ -3134,6 +3145,7 @@
       commandUrl: bot.commandUrl || '',
       eventsUrl: bot.eventsUrl || '',
       environment: typeof bot.environment === 'string' ? bot.environment : '',
+      owner: typeof bot.owner === 'string' ? bot.owner : '',
       token: bot.token || '',
       simulated: !!bot.simulated,
       reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
@@ -3368,6 +3380,7 @@
       return (
         '<tr>' +
           '<td>' + esc(bot.name) + (bot.muted ? ' <span class="report-muted">(muted)</span>' : '') + '</td>' +
+          '<td>' + (bot.owner ? esc(bot.owner) : '—') + '</td>' +
           '<td><span class="report-status ' + bot.status + '">' + bot.status + '</span></td>' +
           '<td>' + latency + '</td>' +
           '<td>' + uptime + '</td>' +
@@ -3378,7 +3391,7 @@
     }).join('');
 
     if (!rows) {
-      rows = '<tr><td colspan="6" class="report-empty">No bots configured.</td></tr>';
+      rows = '<tr><td colspan="7" class="report-empty">No bots configured.</td></tr>';
     }
 
     var incidentsHtml;
@@ -3424,7 +3437,7 @@
             '<div class="report-section-title">Bots</div>' +
             '<div class="report-table-wrap">' +
               '<table class="report-table">' +
-                '<thead><tr><th>Bot</th><th>Status</th><th>Latency</th><th>Uptime</th><th>Last heartbeat</th><th>Open alerts</th></tr></thead>' +
+                '<thead><tr><th>Bot</th><th>Owner</th><th>Status</th><th>Latency</th><th>Uptime</th><th>Last heartbeat</th><th>Open alerts</th></tr></thead>' +
                 '<tbody>' + rows + '</tbody>' +
               '</table>' +
             '</div>' +
