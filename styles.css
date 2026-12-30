@@ -2863,6 +2863,19 @@ body.wall-open {
   color: var(--offline);
 }
 
+.toast.info { border-left-color: var(--accent); }
+
+.toast-action {
+  flex: none;
+  align-self: center;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

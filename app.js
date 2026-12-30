@@ -1343,7 +1343,12 @@
       if (!confirm('Delete ' + delBot.name + '?')) return;
       state.bots = state.bots.filter(function (b) { return b.id !== id; });
       saveState();
+      showUndoToast(delBot);
       render();
+      return;
+    }
+    if (action === 'undo-delete') {
+      undoDelete();
       return;
     }
     if (action === 'toggle-mute' && id) {
@@ -2985,10 +2990,44 @@
 
   /* Alert notifications */
   var alertToasts = [];
+  var undoState = null;
+  var undoTimer = null;
+
+  function showUndoToast(bot) {
+    undoState = { bot: bot };
+    renderToasts();
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(function () {
+      undoState = null;
+      renderToasts();
+    }, 8000);
+  }
+
+  function undoDelete() {
+    if (!undoState) return;
+    var restored = serializeBot(undoState.bot);
+    state.bots.push(restored);
+    saveState();
+    undoState = null;
+    clearTimeout(undoTimer);
+    renderToasts();
+    render();
+  }
 
   function renderToasts() {
     if (!els.toastRoot) return;
-    els.toastRoot.innerHTML = alertToasts.map(function (t) {
+    var html = '';
+    if (undoState) {
+      html +=
+        '<div class="toast info">' +
+          '<div class="toast-body">' +
+            '<div class="toast-title">Bot deleted</div>' +
+            '<div class="toast-message">' + esc(undoState.bot.name) + ' was removed.</div>' +
+          '</div>' +
+          '<button class="toast-action" data-action="undo-delete" type="button">Undo</button>' +
+        '</div>';
+    }
+    html += alertToasts.map(function (t) {
       return (
         '<div class="toast ' + t.type + '">' +
           '<button class="toast-body" data-action="open-detail" data-id="' + esc(t.botId) + '">' +
@@ -2999,6 +3038,7 @@
         '</div>'
       );
     }).join('');
+    els.toastRoot.innerHTML = html;
   }
 
   function dismissToast(id) {
@@ -3702,6 +3742,8 @@
       state = next;
       saveState();
       alertToasts = [];
+      undoState = null;
+      clearTimeout(undoTimer);
       renderToasts();
       logView.botId = state.bots.length ? state.bots[0].id : null;
       logView.entries = [];
