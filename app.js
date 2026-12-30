@@ -1761,6 +1761,43 @@
     }
   }
 
+  function buildBotSummaryText(bot) {
+    var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+    var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
+    var lastCheck = bot.lastCheck ? timeAgo(bot.lastCheck) : 'never';
+    var alerts = botAlerts(bot);
+    var alertText = alerts.length ? alerts.map(function (a) { return a.label; }).join('; ') : 'none';
+    return [
+      'Bot: ' + bot.name,
+      'Status: ' + bot.status + (bot.degraded ? ' (degraded)' : ''),
+      'Latency: ' + latency,
+      'Uptime: ' + uptime,
+      'Last check: ' + lastCheck,
+      'Open alerts: ' + alertText
+    ].join('\n');
+  }
+
+  function copyBotSummary(bot, button) {
+    if (!bot) return;
+    var text = buildBotSummaryText(bot);
+    function done(ok) {
+      if (!button) return;
+      button.textContent = ok ? 'Copied' : 'Copy failed';
+      setTimeout(function () {
+        if (button.parentNode) button.textContent = 'Copy summary';
+      }, 1600);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        done(true);
+      }).catch(function () {
+        done(fallbackCopyRaw(text));
+      });
+    } else {
+      done(fallbackCopyRaw(text));
+    }
+  }
+
   function copyBotJson(bot, button) {
     if (!bot) return;
     var text = JSON.stringify(serializeBot(bot), null, 2);
@@ -1866,6 +1903,11 @@
     if (action === 'copy-json' && id) {
       var jsonBot = findBot(id);
       if (jsonBot) copyBotJson(jsonBot, target);
+      return;
+    }
+    if (action === 'copy-summary' && id) {
+      var summaryBot = findBot(id);
+      if (summaryBot) copyBotSummary(summaryBot, target);
       return;
     }
     if (action === 'apply-log-filter' && id) {
@@ -3586,6 +3628,7 @@
             '<div class="bot-actions">' +
               '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
               '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
+              '<button class="text-btn" data-action="copy-summary" data-id="' + bot.id + '">Copy summary</button>' +
               '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
               '<button class="text-btn" data-action="copy-json" data-id="' + bot.id + '">Copy JSON</button>' +
               '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
