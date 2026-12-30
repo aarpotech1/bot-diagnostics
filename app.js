@@ -93,6 +93,7 @@
     wallRoot: document.getElementById('wall-root'),
     btnWall: document.getElementById('btn-wall'),
     envFilter: document.getElementById('env-filter'),
+    btnCheckEnv: document.getElementById('btn-check-env'),
     forwardUrl: document.getElementById('forward-url'),
     forwardSave: document.getElementById('forward-save'),
     forwardTest: document.getElementById('forward-test'),
@@ -1011,12 +1012,25 @@
       incidentHtml;
   }
 
+  function checkEnvironment() {
+    var targets = overviewFilter === 'all' ? state.bots.slice() : state.bots.filter(function (bot) {
+      return (bot.environment || '').trim() === overviewFilter;
+    });
+    if (!targets.length) return;
+    targets.forEach(function (bot) {
+      checkBot(bot);
+    });
+  }
+
   function initOverview() {
     if (els.envFilter) {
       els.envFilter.addEventListener('change', function () {
         overviewFilter = els.envFilter.value || 'all';
         renderOverview();
       });
+    }
+    if (els.btnCheckEnv) {
+      els.btnCheckEnv.addEventListener('click', checkEnvironment);
     }
   }
 
