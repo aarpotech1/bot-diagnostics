@@ -30,7 +30,10 @@
     detailRoot: document.getElementById('detail-root'),
     overview: document.getElementById('overview'),
     btnNotify: document.getElementById('btn-notify'),
-    toastRoot: document.getElementById('toast-root')
+    toastRoot: document.getElementById('toast-root'),
+    btnExport: document.getElementById('btn-export'),
+    fileImport: document.getElementById('file-import'),
+    backupFeedback: document.getElementById('backup-feedback')
   };
 
   var state = loadState();
@@ -1840,12 +1843,159 @@
     }
   }
 
+  /* Backup and restore */
+  function serializeBot(bot) {
+    return {
+      id: bot.id,
+      name: bot.name,
+      endpoint: bot.endpoint,
+      logsUrl: bot.logsUrl || '',
+      commandUrl: bot.commandUrl || '',
+      eventsUrl: bot.eventsUrl || '',
+      token: bot.token || '',
+      simulated: !!bot.simulated,
+      reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
+      muted: !!bot.muted,
+      status: bot.status || 'unknown',
+      latency: typeof bot.latency === 'number' ? bot.latency : null,
+      httpStatus: bot.httpStatus === undefined ? null : bot.httpStatus,
+      error: bot.error || null,
+      lastCheck: bot.lastCheck || null,
+      lastOk: bot.lastOk || null,
+      onlineSince: bot.onlineSince || null,
+      intervalSec: typeof bot.intervalSec === 'number' && bot.intervalSec >= 5 ? bot.intervalSec : 30,
+      latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
+      missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2
+    };
+  }
+
+  function normalizeBackup(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.bots)) return null;
+    var bots = data.bots.filter(function (b) {
+      return b && typeof b === 'object' && typeof b.name === 'string' && b.name.trim();
+    }).map(function (b) {
+      var bot = serializeBot(b);
+      if (!bot.id) bot.id = uid();
+      if (!String(bot.endpoint || '').trim()) {
+        bot.simulated = true;
+        bot.endpoint = 'simulated://' + bot.name.toLowerCase().replace(/\s+/g, '-');
+      }
+      if (bot.status !== 'online' && bot.status !== 'offline') bot.status = 'unknown';
+      return bot;
+    });
+    return {
+      bots: bots,
+      events: Array.isArray(data.events) ? data.events : [],
+      tests: Array.isArray(data.tests) ? data.tests : [],
+      incidents: Array.isArray(data.incidents) ? data.incidents : [],
+      webhookEvents: Array.isArray(data.webhookEvents) ? data.webhookEvents : [],
+      autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
+    };
+  }
+
+  function showBackupFeedback(message, kind) {
+    if (!els.backupFeedback) return;
+    els.backupFeedback.textContent = message;
+    els.backupFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
+  }
+
+  function exportBackup() {
+    var payload = {
+      app: 'bot-diagnostics',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      bots: state.bots.map(serializeBot),
+      events: state.events,
+      tests: state.tests,
+      incidents: state.incidents,
+      webhookEvents: state.webhookEvents,
+      autoCheck: state.autoCheck
+    };
+    try {
+      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var filename = 'bot-diagnostics-backup-' + stamp + '.json';
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showBackupFeedback('Exported ' + payload.bots.length + (payload.bots.length === 1 ? ' bot' : ' bots') + ' and history to ' + filename + '.', 'ok');
+    } catch (err) {
+      showBackupFeedback('Could not export backup: ' + (err && err.message ? err.message : 'unknown error') + '.', 'error');
+    }
+  }
+
+  function importBackupFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try {
+        data = JSON.parse(String(reader.result || ''));
+      } catch (e) {
+        showBackupFeedback('Import failed: the file is not valid JSON.', 'error');
+        return;
+      }
+      var next = normalizeBackup(data);
+      if (!next) {
+        showBackupFeedback('Import failed: the file does not look like a backup.', 'error');
+        return;
+      }
+      var summary = next.bots.length + (next.bots.length === 1 ? ' bot' : ' bots') + ', ' +
+        next.events.length + ' status events, ' + next.tests.length + ' tests, ' +
+        next.incidents.length + ' incidents, ' + next.webhookEvents.length + ' webhook events';
+      if (state.bots.length && !confirm('Replace your current setup with the backup (' + summary + ')?')) {
+        return;
+      }
+      state = next;
+      saveState();
+      alertToasts = [];
+      renderToasts();
+      logView.botId = state.bots.length ? state.bots[0].id : null;
+      logView.entries = [];
+      logView.keys = {};
+      logView.hint = '';
+      logView.paused = false;
+      cmdView.botId = state.bots.length ? state.bots[0].id : null;
+      cmdView.sending = false;
+      webhookView.botId = state.bots.length ? state.bots[0].id : null;
+      webhookView.expanded = {};
+      webhookView.hint = '';
+      detailView.botId = null;
+      render();
+      if (state.bots.length) selectLogBot(state.bots[0].id);
+      setupAutoCheck();
+      showBackupFeedback('Imported ' + summary + '.', 'ok');
+    };
+    reader.onerror = function () {
+      showBackupFeedback('Import failed: the file could not be read.', 'error');
+    };
+    reader.readAsText(file);
+  }
+
+  function initBackup() {
+    els.btnExport.addEventListener('click', exportBackup);
+    els.fileImport.addEventListener('change', function () {
+      var file = els.fileImport.files && els.fileImport.files[0];
+      importBackupFile(file);
+      els.fileImport.value = '';
+    });
+  }
+
   render();
   initLogs();
   initCommandTester();
   initWebhook();
   initDetail();
   initNotifications();
+  initBackup();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();

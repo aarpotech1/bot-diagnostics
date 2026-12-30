@@ -100,6 +100,21 @@
       </div>
       <div id="incidents" class="incidents"></div>
     </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Backup &amp; restore</h2>
+      </div>
+      <p class="hint">Export your bots, thresholds, and history to a JSON file, or import one to restore your setup on this or another device.</p>
+      <div class="backup-actions">
+        <button class="primary" id="btn-export" type="button">Export backup</button>
+        <label class="secondary backup-import">
+          Import backup
+          <input type="file" id="file-import" accept=".json,application/json">
+        </label>
+      </div>
+      <div id="backup-feedback" class="backup-feedback" role="status"></div>
+    </section>
   </main>
 
   <div id="detail-root"></div>
