@@ -345,6 +345,18 @@
         </label>
       </div>
       <div id="backup-feedback" class="backup-feedback" role="status"></div>
+      <div class="panel-head" style="margin-top:14px;">
+        <h2>Settings only</h2>
+      </div>
+      <p class="hint">Export or import your preferences (theme, undo delay, retention, panel layout, pretty-print, digest options) without touching bots or history.</p>
+      <div class="backup-actions">
+        <button class="primary" id="btn-export-prefs" type="button">Export settings</button>
+        <label class="secondary backup-import">
+          Import settings
+          <input type="file" id="file-import-prefs" accept=".json,application/json">
+        </label>
+      </div>
+      <div id="prefs-feedback" class="backup-feedback" role="status"></div>
     </section>
   </main>
 

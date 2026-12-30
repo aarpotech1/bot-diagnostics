@@ -87,6 +87,9 @@
     btnExport: document.getElementById('btn-export'),
     fileImport: document.getElementById('file-import'),
     backupFeedback: document.getElementById('backup-feedback'),
+    btnExportPrefs: document.getElementById('btn-export-prefs'),
+    fileImportPrefs: document.getElementById('file-import-prefs'),
+    prefsFeedback: document.getElementById('prefs-feedback'),
     reportRoot: document.getElementById('report-root'),
     btnReport: document.getElementById('btn-report'),
     alertLogRoot: document.getElementById('alertlog-root'),
@@ -4170,7 +4173,134 @@
     reader.readAsText(file);
   }
 
+  function showPrefsFeedback(message, kind) {
+    if (!els.prefsFeedback) return;
+    els.prefsFeedback.textContent = message;
+    els.prefsFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
+  }
+
+  function exportPreferences() {
+    var payload = {
+      app: 'bot-diagnostics',
+      kind: 'preferences',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      theme: state.theme,
+      undoDelaySec: state.undoDelaySec,
+      retention: state.retention,
+      collapsedPanels: state.collapsedPanels,
+      prettyJson: state.prettyJson,
+      digestEnabled: state.digestEnabled,
+      digestFrequency: state.digestFrequency
+    };
+    try {
+      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var filename = 'bot-diagnostics-settings-' + stamp + '.json';
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      showPrefsFeedback('Exported preferences to ' + filename + '.', 'ok');
+    } catch (err) {
+      showPrefsFeedback('Could not export settings: ' + (err && err.message ? err.message : 'unknown error') + '.', 'error');
+    }
+  }
+
+  function applyImportedPreferences(data) {
+    var applied = [];
+    if (data.theme === 'system' || data.theme === 'light' || data.theme === 'dark') {
+      state.theme = data.theme;
+      applied.push('theme');
+    }
+    if (typeof data.undoDelaySec === 'number' && data.undoDelaySec >= 1) {
+      state.undoDelaySec = data.undoDelaySec;
+      applied.push('undo delay');
+    }
+    if (data.retention && typeof data.retention === 'object') {
+      var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
+      var ret = {};
+      Object.keys(defaults).forEach(function (key) {
+        var val = data.retention[key];
+        ret[key] = typeof val === 'number' && val >= 1 && val <= 1000 ? Math.floor(val) : (state.retention && state.retention[key]) || defaults[key];
+      });
+      state.retention = ret;
+      applied.push('retention');
+    }
+    if (data.collapsedPanels && typeof data.collapsedPanels === 'object') {
+      state.collapsedPanels = data.collapsedPanels;
+      applied.push('panel layout');
+    }
+    if (typeof data.prettyJson === 'boolean') {
+      state.prettyJson = data.prettyJson;
+      applied.push('pretty-print');
+    }
+    if (typeof data.digestEnabled === 'boolean') {
+      state.digestEnabled = data.digestEnabled;
+      applied.push('digest');
+    }
+    if (data.digestFrequency === 'daily' || data.digestFrequency === 'weekly') {
+      state.digestFrequency = data.digestFrequency;
+      applied.push('digest frequency');
+    }
+    return applied;
+  }
+
+  function importPreferencesFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var data;
+      try {
+        data = JSON.parse(String(reader.result || ''));
+      } catch (e) {
+        showPrefsFeedback('Import failed: the file is not valid JSON.', 'error');
+        return;
+      }
+      if (!data || typeof data !== 'object' || (data.kind && data.kind !== 'preferences')) {
+        showPrefsFeedback('Import failed: the file does not look like a settings export.', 'error');
+        return;
+      }
+      var applied = applyImportedPreferences(data);
+      if (!applied.length) {
+        showPrefsFeedback('Import failed: no recognizable settings found in the file.', 'error');
+        return;
+      }
+      saveState();
+      applyTheme();
+      if (els.themeSelect) els.themeSelect.value = state.theme;
+      syncRetentionInputs();
+      if (els.undoDelaySelect) els.undoDelaySelect.value = String(state.undoDelaySec);
+      syncPrettyJsonToggles();
+      applyCollapsedPanels();
+      updateDigestControls();
+      renderDigestStatus();
+      applyRetention();
+      render();
+      showPrefsFeedback('Imported ' + applied.join(', ') + '. Bots and history were left untouched.', 'ok');
+    };
+    reader.onerror = function () {
+      showPrefsFeedback('Import failed: the file could not be read.', 'error');
+    };
+    reader.readAsText(file);
+  }
+
   function initBackup() {
+    if (els.btnExportPrefs) els.btnExportPrefs.addEventListener('click', exportPreferences);
+    if (els.fileImportPrefs) {
+      els.fileImportPrefs.addEventListener('change', function () {
+        var file = els.fileImportPrefs.files && els.fileImportPrefs.files[0];
+        importPreferencesFile(file);
+        els.fileImportPrefs.value = '';
+      });
+    }
     els.btnExport.addEventListener('click', exportBackup);
     els.fileImport.addEventListener('change', function () {
       var file = els.fileImport.files && els.fileImport.files[0];
