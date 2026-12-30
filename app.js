@@ -108,6 +108,8 @@
     btnAlerts: document.getElementById('btn-alerts'),
     wallRoot: document.getElementById('wall-root'),
     btnWall: document.getElementById('btn-wall'),
+    shareRoot: document.getElementById('share-root'),
+    btnShare: document.getElementById('btn-share'),
     envFilter: document.getElementById('env-filter'),
     fleetBanner: document.getElementById('fleet-banner'),
     overviewSort: document.getElementById('overview-sort'),
@@ -1876,6 +1878,7 @@
     if (reportView.open) renderReport();
     if (alertLogView.open) renderAlertLog();
     if (wallView.open) renderWall();
+    if (shareView.open) renderShareScreen();
     renderBadge();
     renderForwardOverrides();
     renderRetentionCounts();
@@ -6664,6 +6667,215 @@
     }
   }
 
+  /* Public status page share screen */
+  var shareView = { open: false, selected: {}, feedback: '' };
+
+  function decodeShareSnapshot(token) {
+    try {
+      var b64 = String(token || '').replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      var json = decodeURIComponent(escape(atob(b64)));
+      var data = JSON.parse(json);
+      if (!data || !Array.isArray(data.bots)) return null;
+      return data.bots.filter(function (b) {
+        return b && typeof b.name === 'string';
+      }).map(function (b) {
+        return {
+          name: b.name,
+          status: b.status === 'online' || b.status === 'offline' ? b.status : 'unknown',
+          latency: typeof b.latency === 'number' ? b.latency : null,
+          uptime: typeof b.uptime === 'number' ? b.uptime : null
+        };
+      });
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function renderSharedPage() {
+    var match = /(?:^|[#&])status=([^&]+)/.exec(window.location.hash || '');
+    if (!match) return false;
+    var bots = decodeShareSnapshot(match[1]);
+    if (!bots) return false;
+    var host = document.getElementById('share-root') || document.body;
+    document.body.classList.add('shared-page-open');
+    var rows = bots.map(function (b) {
+      var statusLabel = b.status === 'online' ? 'Operational' : (b.status === 'offline' ? 'Down' : 'Unknown');
+      return '<tr class="shared-row ' + b.status + '">' +
+        '<td>' + esc(b.name) + '</td>' +
+        '<td><span class="shared-status ' + b.status + '">' + esc(statusLabel) + '</span></td>' +
+        '<td>' + (typeof b.latency === 'number' ? b.latency + ' ms' : '—') + '</td>' +
+        '<td>' + (typeof b.uptime === 'number' ? b.uptime + '%' : '—') + '</td>' +
+      '</tr>';
+    }).join('');
+    host.innerHTML =
+      '<div class="shared-page">' +
+        '<div class="shared-page-head">Service status</div>' +
+        '<table class="share-page-table shared-page-table-public">' +
+          '<thead><tr><th>Bot</th><th>Status</th><th>Latency</th><th>Uptime</th></tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table>' +
+        '<div class="shared-page-foot">Read-only snapshot · updated ' + esc(new Date().toLocaleString()) + '</div>' +
+      '</div>';
+    return true;
+  }
+
+  function shareSelectedIds() {
+    Object.keys(shareView.selected).forEach(function (id) {
+      if (!shareView.selected[id] || !findBot(id)) delete shareView.selected[id];
+    });
+    return Object.keys(shareView.selected);
+  }
+
+  function shareSnapshotBots() {
+    return shareSelectedIds().map(function (id) {
+      var bot = findBot(id);
+      if (!bot) return null;
+      var results = Array.isArray(bot.checkResults) ? bot.checkResults.slice(-20) : [];
+      var passed = results.filter(function (r) { return r.ok; }).length;
+      return {
+        name: bot.name,
+        status: bot.status,
+        latency: typeof bot.latency === 'number' ? bot.latency : null,
+        uptime: results.length ? Math.round((passed / results.length) * 100) : null
+      };
+    }).filter(Boolean);
+  }
+
+  function encodeShareSnapshot(bots) {
+    try {
+      var json = JSON.stringify({ v: 1, t: Date.now(), bots: bots });
+      var bytes = unescape(encodeURIComponent(json));
+      return btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function buildShareLink() {
+    var token = encodeShareSnapshot(shareSnapshotBots());
+    if (!token) return '';
+    return window.location.origin + window.location.pathname + '#status=' + token;
+  }
+
+  function sharePageHtml(bots) {
+    var rows = bots.map(function (b) {
+      var statusLabel = b.status === 'online' ? 'Operational' : (b.status === 'offline' ? 'Down' : 'Unknown');
+      return '<tr>' +
+        '<td>' + esc(b.name) + '</td>' +
+        '<td>' + esc(statusLabel) + '</td>' +
+        '<td>' + (typeof b.latency === 'number' ? b.latency + ' ms' : '—') + '</td>' +
+        '<td>' + (typeof b.uptime === 'number' ? b.uptime + '%' : '—') + '</td>' +
+      '</tr>';
+    }).join('');
+    if (!bots.length) {
+      rows = '<tr><td colspan="4">No bots selected.</td></tr>';
+    }
+    return '<div class="share-page">' +
+      '<div class="share-page-head">Service status</div>' +
+      '<table class="share-page-table">' +
+        '<thead><tr><th>Bot</th><th>Status</th><th>Latency</th><th>Uptime</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+      '</table>' +
+      '<div class="share-page-foot">Updated ' + esc(new Date().toLocaleString()) + '</div>' +
+    '</div>';
+  }
+
+  function renderShareScreen() {
+    if (!shareView.open) return;
+    var ids = shareSelectedIds();
+    var link = buildShareLink();
+    var bots = shareSnapshotBots();
+    var list = state.bots.map(function (bot) {
+      var checked = !!shareView.selected[bot.id];
+      return '<label class="share-bot-row">' +
+        '<input type="checkbox" data-share-bot="' + esc(bot.id) + '"' + (checked ? ' checked' : '') + '>' +
+        '<span class="dot ' + bot.status + '" style="box-shadow:none"></span>' +
+        '<span class="share-bot-name">' + esc(bot.name) + '</span>' +
+        '<span class="share-bot-status">' + esc(bot.status) + '</span>' +
+      '</label>';
+    }).join('');
+    if (!state.bots.length) {
+      list = '<div class="empty">No bots configured.</div>';
+    }
+    els.shareRoot.innerHTML =
+      '<div class="share-screen">' +
+        '<header class="report-header">' +
+          '<button class="detail-back" data-action="close-share" aria-label="Back">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
+          '</button>' +
+          '<div class="report-header-title">Share status page</div>' +
+        '</header>' +
+        '<div class="report-body">' +
+          '<p class="hint">Choose the bots to include. The link contains a read-only snapshot of their status, latency and uptime.</p>' +
+          '<div class="share-fields">' +
+            '<label class="share-link-label" for="share-link-input">Share link</label>' +
+            '<div class="share-link-row">' +
+              '<input id="share-link-input" class="share-link-input" type="text" readonly value="' + esc(link) + '" placeholder="Select at least one bot">' +
+              '<button class="primary" id="share-copy" type="button"' + (ids.length ? '' : ' disabled') + '>Copy link</button>' +
+            '</div>' +
+            '<div class="share-feedback" id="share-feedback" role="status">' + esc(shareView.feedback) + '</div>' +
+          '</div>' +
+          '<div class="report-section-title">Bots to include (' + ids.length + ')</div>' +
+          '<div class="share-bot-list">' + list + '</div>' +
+          '<div class="report-section-title">Preview</div>' +
+          '<div class="share-preview">' + sharePageHtml(bots) + '</div>' +
+        '</div>' +
+      '</div>';
+    document.body.classList.add('share-open');
+  }
+
+  function openShareScreen() {
+    shareView.open = true;
+    shareView.feedback = '';
+    renderShareScreen();
+  }
+
+  function closeShareScreen() {
+    shareView.open = false;
+    shareView.feedback = '';
+    if (els.shareRoot) els.shareRoot.innerHTML = '';
+    document.body.classList.remove('share-open');
+  }
+
+  function initShareScreen() {
+    if (els.btnShare) els.btnShare.addEventListener('click', openShareScreen);
+    if (!els.shareRoot) return;
+    els.shareRoot.addEventListener('click', function (e) {
+      var actionEl = e.target.closest('[data-action]');
+      if (actionEl && actionEl.getAttribute('data-action') === 'close-share') {
+        closeShareScreen();
+        return;
+      }
+      if (e.target.closest('#share-copy')) {
+        var input = document.getElementById('share-link-input');
+        var link = input ? input.value : '';
+        if (!link) return;
+        var ok = function () {
+          shareView.feedback = 'Link copied.';
+          var fb = document.getElementById('share-feedback');
+          if (fb) fb.textContent = shareView.feedback;
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(link).then(ok).catch(function () {
+            if (fallbackCopyRaw(link)) ok();
+          });
+        } else if (fallbackCopyRaw(link)) {
+          ok();
+        }
+      }
+    });
+    els.shareRoot.addEventListener('change', function (e) {
+      var box = e.target && e.target.closest ? e.target.closest('input[data-share-bot]') : null;
+      if (!box) return;
+      var id = box.getAttribute('data-share-bot');
+      if (box.checked) shareView.selected[id] = true;
+      else delete shareView.selected[id];
+      shareView.feedback = '';
+      renderShareScreen();
+    });
+  }
+
   function parseCsv(text) {
     var rows = [];
     var row = [];
@@ -7460,6 +7672,10 @@
       closeReport();
       return true;
     }
+    if (shareView.open) {
+      closeShareScreen();
+      return true;
+    }
     return false;
   }
 
@@ -7675,9 +7891,10 @@
     }
   }
 
-  render();
-  initLogs();
-  initCommandTester();
+  if (!renderSharedPage()) {
+    render();
+    initLogs();
+    initCommandTester();
   initWebhook();
   initDetail();
   initNotifications();
@@ -7691,6 +7908,7 @@
   initBotSearch();
   initAlertLog();
   initWall();
+  initShareScreen();
   initBadge();
   initTheme();
   initAlertSound();
@@ -7720,4 +7938,5 @@
       // Service workers may be unavailable; the app still runs online.
     }
   }
+}
 })();
