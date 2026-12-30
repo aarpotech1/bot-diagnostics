@@ -1125,6 +1125,48 @@ body.detail-open {
   gap: 8px;
 }
 
+.overview-tile-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.overview-tile-wrap .overview-tile {
+  flex: 1;
+  min-width: 0;
+}
+
+.overview-pin {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  opacity: 0.55;
+}
+
+.overview-pin:hover,
+.overview-pin:focus-visible {
+  opacity: 1;
+  color: var(--text);
+  background: var(--panel);
+}
+
+.overview-pin.pinned {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.overview-tile-wrap.pinned .overview-tile {
+  border-color: var(--accent);
+}
+
 .overview-tile {
   display: flex;
   flex-direction: column;
@@ -1134,6 +1176,7 @@ body.detail-open {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 10px;
+  padding-right: 30px;
   min-width: 0;
 }
 

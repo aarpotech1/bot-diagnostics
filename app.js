@@ -216,6 +216,7 @@
       alertSoundVolume: 0.6,
       passcodeHash: '',
       overviewSort: 'default',
+      pinnedBots: [],
       prettyJson: false,
       collapsedPanels: {},
       undoDelaySec: 8,
@@ -262,6 +263,8 @@
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
       if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
       if (['default', 'name', 'status', 'latency', 'environment'].indexOf(parsed.overviewSort) === -1) parsed.overviewSort = 'default';
+      if (!Array.isArray(parsed.pinnedBots)) parsed.pinnedBots = [];
+      parsed.pinnedBots = parsed.pinnedBots.filter(function (id) { return typeof id === 'string' && id; });
       if (typeof parsed.prettyJson !== 'boolean') parsed.prettyJson = false;
       if (!Array.isArray(parsed.webhookTemplates)) parsed.webhookTemplates = [];
       parsed.webhookTemplates = parsed.webhookTemplates.filter(function (t) {
@@ -1505,6 +1508,11 @@
       els.overview.innerHTML = '<div class="empty">No bots yet. Add a bot to see fleet health here.</div>';
       return;
     }
+    var pinned = Array.isArray(state.pinnedBots) ? state.pinnedBots : [];
+    state.pinnedBots = pinned.filter(function (id) { return !!findBot(id); });
+    function isPinned(bot) {
+      return state.pinnedBots.indexOf(bot.id) !== -1;
+    }
     var visibleBots = overviewFilter === 'all' ? state.bots.slice() : state.bots.filter(function (bot) {
       return (bot.environment || '').trim() === overviewFilter;
     });
@@ -1541,6 +1549,9 @@
         return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
       });
     }
+    var pinnedFirst = visibleBots.filter(function (bot) { return isPinned(bot); });
+    var rest = visibleBots.filter(function (bot) { return !isPinned(bot); });
+    visibleBots = pinnedFirst.concat(rest);
     var tiles = visibleBots.map(function (bot) {
       var alerts = botAlerts(bot);
       var flagged = alerts.length > 0;
@@ -1555,16 +1566,27 @@
               : (String(alerts[0].label || '').indexOf('Missed heartbeat') === 0 ? 'Missed heartbeat' : 'Missed heartbeats'));
         flagHtml = '<span class="overview-tile-flag' + (down ? ' down' : '') + statusAnimationClass(bot) + '">' + label + '</span>';
       }
+      var botPinned = isPinned(bot);
       return (
-        '<button class="overview-tile' + (flagged ? ' flagged' : '') + '" data-action="open-detail" data-id="' + bot.id + '">' +
-          '<span class="overview-tile-top">' +
-            '<span class="dot ' + bot.status + statusAnimationClass(bot) + '"></span>' +
-            '<span class="overview-tile-name">' + esc(bot.name) + '</span>' +
-          '</span>' +
-          '<span class="overview-tile-latency">' + latency + '</span>' +
-          renderOverviewSparkline(bot) +
-          flagHtml +
-        '</button>'
+        '<div class="overview-tile-wrap' + (botPinned ? ' pinned' : '') + '">' +
+          '<button class="overview-tile' + (flagged ? ' flagged' : '') + '" data-action="open-detail" data-id="' + bot.id + '">' +
+            '<span class="overview-tile-top">' +
+              '<span class="dot ' + bot.status + statusAnimationClass(bot) + '"></span>' +
+              '<span class="overview-tile-name">' + esc(bot.name) + '</span>' +
+            '</span>' +
+            '<span class="overview-tile-latency">' + latency + '</span>' +
+            renderOverviewSparkline(bot) +
+            flagHtml +
+          '</button>' +
+          '<button class="overview-pin' + (botPinned ? ' pinned' : '') + '" data-action="toggle-pin" data-id="' + bot.id +
+            '" type="button" title="' + (botPinned ? 'Unpin bot' : 'Pin bot to the top') +
+            '" aria-label="' + (botPinned ? 'Unpin ' : 'Pin ') + esc(bot.name) + '" aria-pressed="' + (botPinned ? 'true' : 'false') + '">' +
+            '<svg viewBox="0 0 24 24" width="14" height="14" fill="' + (botPinned ? 'currentColor' : 'none') +
+              '" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+              '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>' +
+            '</svg>' +
+          '</button>' +
+        '</div>'
       );
     }).join('');
 
@@ -2387,6 +2409,16 @@
     if (action === 'check' && id) {
       var bot = findBot(id);
       if (bot) checkBot(bot);
+      return;
+    }
+    if (action === 'toggle-pin' && id) {
+      if (!findBot(id)) return;
+      if (!Array.isArray(state.pinnedBots)) state.pinnedBots = [];
+      var pinIndex = state.pinnedBots.indexOf(id);
+      if (pinIndex === -1) state.pinnedBots.push(id);
+      else state.pinnedBots.splice(pinIndex, 1);
+      saveState();
+      renderOverview();
       return;
     }
     if (action === 'open-detail' && id) {
@@ -5378,6 +5410,7 @@
       alertSoundVolume: typeof data.alertSoundVolume === 'number' && data.alertSoundVolume >= 0 && data.alertSoundVolume <= 1 ? data.alertSoundVolume : 0.6,
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
       overviewSort: ['default', 'name', 'status', 'latency', 'environment'].indexOf(data.overviewSort) !== -1 ? data.overviewSort : 'default',
+      pinnedBots: Array.isArray(data.pinnedBots) ? data.pinnedBots.filter(function (id) { return typeof id === 'string' && id; }) : [],
       prettyJson: data.prettyJson === true,
       webhookTemplates: Array.isArray(data.webhookTemplates)
         ? data.webhookTemplates.filter(function (t) {
@@ -5568,7 +5601,9 @@
       collapsedPanels: state.collapsedPanels,
       prettyJson: state.prettyJson,
       digestEnabled: state.digestEnabled,
-      digestFrequency: state.digestFrequency
+      digestFrequency: state.digestFrequency,
+      overviewSort: state.overviewSort,
+      pinnedBots: Array.isArray(state.pinnedBots) ? state.pinnedBots : []
     };
     try {
       var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -5634,6 +5669,14 @@
     if (data.digestFrequency === 'daily' || data.digestFrequency === 'weekly') {
       state.digestFrequency = data.digestFrequency;
       applied.push('digest frequency');
+    }
+    if (Array.isArray(data.pinnedBots)) {
+      state.pinnedBots = data.pinnedBots.filter(function (id) { return typeof id === 'string' && id; });
+      applied.push('pinned bots');
+    }
+    if (['default', 'name', 'status', 'latency', 'environment'].indexOf(data.overviewSort) !== -1) {
+      state.overviewSort = data.overviewSort;
+      applied.push('overview sort');
     }
     return applied;
   }
