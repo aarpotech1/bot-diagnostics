@@ -134,6 +134,7 @@
       environment: environment || '',
       owner: '',
       alertWebhookUrl: '',
+      runbook: '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -279,6 +280,7 @@
         if (typeof bot.environment !== 'string') bot.environment = '';
         if (typeof bot.owner !== 'string') bot.owner = '';
         if (typeof bot.alertWebhookUrl !== 'string') bot.alertWebhookUrl = '';
+        if (typeof bot.runbook !== 'string') bot.runbook = '';
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
         if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
         if (!Array.isArray(bot.maintenanceDays)) bot.maintenanceDays = [0, 1, 2, 3, 4, 5, 6];
@@ -1086,6 +1088,7 @@
         environment: env,
         owner: '',
         alertWebhookUrl: '',
+        runbook: '',
         token: '',
         simulated: /^demo:\/\//i.test(url),
         reliability: 0.85,
@@ -1193,6 +1196,10 @@
               '<option value="staging"></option>' +
               '<option value="dev"></option>' +
             '</datalist>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-runbook">Runbook / note (optional)</label>' +
+            '<textarea id="f-runbook" name="runbook" rows="3" placeholder="How to restart or debug this bot">' + esc(b.runbook || '') + '</textarea>' +
           '</div>' +
           '<div class="field">' +
             '<label for="f-owner">Owner / contact (optional)</label>' +
@@ -1343,6 +1350,7 @@
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
+      var runbook = ((document.getElementById('f-runbook') || {}).value || '').trim();
       var maintStart = ((document.getElementById('f-maint-start') || {}).value || '').trim();
       var maintEnd = ((document.getElementById('f-maint-end') || {}).value || '').trim();
       if (parseTimeMinutes(maintStart) === null || parseTimeMinutes(maintEnd) === null) {
@@ -1379,6 +1387,7 @@
         bot.escalationMinutes = escalationMinutes;
         bot.environment = environment;
         bot.owner = owner;
+        bot.runbook = runbook;
         bot.maintenanceStart = maintStart;
         bot.maintenanceEnd = maintEnd;
         bot.maintenanceDays = maintDays;
@@ -1404,6 +1413,7 @@
           environment: environment,
           owner: owner,
           alertWebhookUrl: alertWebhook,
+          runbook: runbook,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -3284,6 +3294,9 @@
             '</div>' +
             renderCheckStrip(bot) +
             renderLatencyChart(bot) +
+            (bot.runbook
+              ? '<div class="bot-runbook"><span class="bot-runbook-label">Runbook / note</span>' + esc(bot.runbook) + '</div>'
+              : '') +
             alertHtml +
             '<div class="detail-settings">' +
               '<span class="detail-setting">Check every ' + (bot.intervalSec || 30) + 's</span>' +
@@ -4016,6 +4029,7 @@
       environment: typeof bot.environment === 'string' ? bot.environment : '',
       owner: typeof bot.owner === 'string' ? bot.owner : '',
       alertWebhookUrl: typeof bot.alertWebhookUrl === 'string' ? bot.alertWebhookUrl : '',
+      runbook: typeof bot.runbook === 'string' ? bot.runbook : '',
       token: bot.token || '',
       simulated: !!bot.simulated,
       reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
