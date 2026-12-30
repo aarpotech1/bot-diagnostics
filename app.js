@@ -27,7 +27,8 @@
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
-    detailRoot: document.getElementById('detail-root')
+    detailRoot: document.getElementById('detail-root'),
+    overview: document.getElementById('overview')
   };
 
   var state = loadState();
@@ -414,7 +415,77 @@
     }).join('');
   }
 
+  function renderOverview() {
+    if (!state.bots.length) {
+      els.overview.innerHTML = '<div class="empty">No bots yet. Add a bot to see fleet health here.</div>';
+      return;
+    }
+    var tiles = state.bots.map(function (bot) {
+      var alerts = botAlerts(bot);
+      var flagged = alerts.length > 0;
+      var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+      var flagHtml = '';
+      if (flagged) {
+        var down = alerts[0].type === 'down';
+        var label = down ? 'Down' : (alerts[0].type === 'latency' ? 'High latency' : 'Missed heartbeats');
+        flagHtml = '<span class="overview-tile-flag' + (down ? ' down' : '') + '">' + label + '</span>';
+      }
+      return (
+        '<button class="overview-tile' + (flagged ? ' flagged' : '') + '" data-action="open-detail" data-id="' + bot.id + '">' +
+          '<span class="overview-tile-top">' +
+            '<span class="dot ' + bot.status + '"></span>' +
+            '<span class="overview-tile-name">' + esc(bot.name) + '</span>' +
+          '</span>' +
+          '<span class="overview-tile-latency">' + latency + '</span>' +
+          flagHtml +
+        '</button>'
+      );
+    }).join('');
+
+    var alertItems = [];
+    state.bots.forEach(function (bot) {
+      botAlerts(bot).forEach(function (alert) {
+        alertItems.push({ bot: bot, alert: alert });
+      });
+    });
+
+    var alertHtml = '';
+    if (alertItems.length) {
+      alertHtml = '<div class="overview-section">' +
+        '<div class="overview-section-title">Recent alerts (' + alertItems.length + ')</div>' +
+        '<div class="overview-alert-list">' +
+        alertItems.slice(0, 5).map(function (item) {
+          return (
+            '<button class="overview-alert-item' + (item.alert.type === 'down' ? ' down' : '') + '" data-action="open-detail" data-id="' + item.bot.id + '">' +
+              '<span class="dot ' + item.bot.status + '"></span>' +
+              '<span class="overview-alert-text"><span class="overview-alert-bot">' + esc(item.bot.name) + '</span> — ' + esc(item.alert.label) + '</span>' +
+            '</button>'
+          );
+        }).join('') +
+        '</div></div>';
+    }
+
+    var openIncidents = state.incidents.filter(function (inc) { return inc.endedAt === null; });
+    var incidentHtml = '<div class="overview-section">' +
+      '<div class="overview-section-title">Open incidents (' + openIncidents.length + ')</div>' +
+      '<div class="overview-alert-list">' +
+      (openIncidents.length
+        ? openIncidents.slice(0, 5).map(function (inc) {
+          return (
+            '<button class="overview-alert-item down" data-action="open-detail" data-id="' + inc.botId + '">' +
+              '<span class="dot offline"></span>' +
+              '<span class="overview-alert-text"><span class="overview-alert-bot">' + esc(inc.botName) + '</span> — down for ' + formatDuration(Date.now() - inc.startedAt) + '</span>' +
+            '</button>'
+          );
+        }).join('')
+        : '<div class="overview-alert-item"><span class="overview-alert-text">No open incidents</span></div>') +
+      '</div></div>';
+
+    els.overview.innerHTML = '<div class="overview-grid">' + tiles + '</div>' + alertHtml + incidentHtml;
+  }
+
   function render() {
+    renderOverview();
     renderStats();
     renderBots();
     renderHistory();

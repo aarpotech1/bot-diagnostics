@@ -1094,6 +1094,130 @@ body.detail-open {
   gap: 8px;
 }
 
+.overview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 8px;
+}
+
+.overview-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px;
+  min-width: 0;
+}
+
+.overview-tile.flagged {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.4);
+}
+
+.overview-tile-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.overview-tile-top .dot {
+  width: 8px;
+  height: 8px;
+  box-shadow: none;
+}
+
+.overview-tile-name {
+  font-weight: 600;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-tile-latency {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.overview-tile-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  .overview-tile-flag { color: #fbbf24; }
+}
+
+.overview-tile-flag.down {
+  background: var(--offline-soft);
+  color: var(--offline);
+}
+
+.overview-section {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.overview-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.overview-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.overview-alert-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: var(--panel-2);
+  font-size: 12px;
+  text-align: left;
+  width: 100%;
+}
+
+.overview-alert-item.down { background: var(--offline-soft); }
+.overview-alert-item .dot { width: 7px; height: 7px; box-shadow: none; }
+
+.overview-alert-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-alert-bot {
+  font-weight: 600;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
