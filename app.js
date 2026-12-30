@@ -1199,6 +1199,15 @@
       renderCmd();
       return;
     }
+    if (action === 'edit-preset' && id) {
+      for (var pe = 0; pe < state.presets.length; pe++) {
+        if (state.presets[pe].id === id) {
+          openPresetModal(state.presets[pe]);
+          break;
+        }
+      }
+      return;
+    }
   });
 
   document.getElementById('btn-add').addEventListener('click', function () {
@@ -1645,29 +1654,34 @@
       return (
         '<span class="preset-chip">' +
           '<button type="button" class="preset-run" data-action="run-preset" data-id="' + esc(preset.id) + '" title="' + esc(preset.text) + '">' + esc(preset.name) + '</button>' +
+          '<button type="button" class="preset-edit" data-action="edit-preset" data-id="' + esc(preset.id) + '" aria-label="Edit preset">' +
+            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>' +
+          '</button>' +
           '<button type="button" class="preset-remove" data-action="delete-preset" data-id="' + esc(preset.id) + '" aria-label="Remove preset">×</button>' +
         '</span>'
       );
     }).join('');
   }
 
-  function openPresetModal() {
+  function openPresetModal(preset) {
+    var editing = !!preset;
     var current = els.cmdInput ? els.cmdInput.value.trim() : '';
+    var formValues = editing ? preset : { name: '', text: current };
     els.modalRoot.innerHTML =
       '<div class="modal-backdrop" data-action="close-modal">' +
         '<form class="modal" id="preset-form">' +
-          '<h3>Save command preset</h3>' +
+          '<h3>' + (editing ? 'Edit command preset' : 'Save command preset') + '</h3>' +
           '<div class="field">' +
             '<label for="f-preset-name">Name</label>' +
-            '<input id="f-preset-name" name="presetName" placeholder="Ping" value="" required>' +
+            '<input id="f-preset-name" name="presetName" placeholder="Ping" value="' + esc(formValues.name) + '" required>' +
           '</div>' +
           '<div class="field">' +
             '<label for="f-preset-text">Command or message</label>' +
-            '<textarea id="f-preset-text" name="presetText" placeholder="/ping" required>' + esc(current) + '</textarea>' +
+            '<textarea id="f-preset-text" name="presetText" placeholder="/ping" required>' + esc(formValues.text) + '</textarea>' +
           '</div>' +
           '<div class="modal-actions">' +
             '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
-            '<button type="submit" class="primary">Save preset</button>' +
+            '<button type="submit" class="primary">' + (editing ? 'Save changes' : 'Save preset') + '</button>' +
           '</div>' +
         '</form>' +
       '</div>';
@@ -1679,7 +1693,12 @@
       var name = nameEl ? nameEl.value.trim() : '';
       var text = textEl ? textEl.value.trim() : '';
       if (!name || !text) return;
-      state.presets.push({ id: uid(), name: name, text: text });
+      if (editing) {
+        preset.name = name;
+        preset.text = text;
+      } else {
+        state.presets.push({ id: uid(), name: name, text: text });
+      }
       saveState();
       closeModal();
       renderCmd();
@@ -1760,7 +1779,7 @@
       renderCmd();
     });
     if (els.cmdSavePreset) {
-      els.cmdSavePreset.addEventListener('click', openPresetModal);
+      els.cmdSavePreset.addEventListener('click', function () { openPresetModal(); });
     }
     if (state.bots.length) cmdView.botId = state.bots[0].id;
   }

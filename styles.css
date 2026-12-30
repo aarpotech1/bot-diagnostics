@@ -1845,8 +1845,16 @@ body.report-open {
   white-space: nowrap;
 }
 
+.preset-edit {
+  padding: 4px 5px 4px 5px;
+  line-height: 1;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+}
+
 .preset-remove {
-  padding: 4px 9px 6px 6px;
+  padding: 4px 9px 6px 4px;
   font-size: 14px;
   line-height: 1;
   color: var(--muted);
