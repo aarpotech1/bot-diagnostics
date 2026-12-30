@@ -318,6 +318,7 @@
         if (bot.snoozedUntil && bot.snoozedUntil < Date.now()) bot.snoozedUntil = 0;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
         if (typeof bot.heartbeatUrl !== 'string') bot.heartbeatUrl = '';
+        bot.checkSchedule = normalizeSchedule(bot.checkSchedule);
         if (typeof bot.heartbeatLastAt !== 'number' || !(bot.heartbeatLastAt > 0)) bot.heartbeatLastAt = null;
         if (typeof bot.heartbeatPayload !== 'string') bot.heartbeatPayload = '';
         if (!Array.isArray(bot.heartbeatHistory)) bot.heartbeatHistory = [];
@@ -2014,6 +2015,37 @@
             '<input id="f-uptime-threshold" name="uptimeThreshold" type="number" min="1" max="100" value="' + (b.uptimeThreshold || 95) + '">' +
           '</div>' +
           '<div class="field">' +
+            '<label>Check schedule by hour (optional)</label>' +
+            '<label class="schedule-toggle">' +
+              '<input type="checkbox" id="f-schedule-enabled"' + (scheduleEnabled(b) ? ' checked' : '') + '>' +
+              '<span>Use an hourly schedule instead of one interval</span>' +
+            '</label>' +
+            '<div class="schedule-quick">' +
+              '<label for="f-schedule-day">Day (08:00–20:00) every</label>' +
+              '<input id="f-schedule-day" type="number" min="10" step="10" placeholder="60" value="">' +
+              '<span>s</span>' +
+              '<label for="f-schedule-night">Night every</label>' +
+              '<input id="f-schedule-night" type="number" min="10" step="10" placeholder="600" value="">' +
+              '<span>s</span>' +
+              '<button type="button" class="text-btn" id="f-schedule-fill">Apply to hours</button>' +
+            '</div>' +
+            '<div class="schedule-grid" id="f-schedule-grid">' +
+              (function () {
+                var sched = scheduleEnabled(b) ? b.checkSchedule : null;
+                var rows = '';
+                for (var h = 0; h < 24; h++) {
+                  rows += '<label class="schedule-hour">' +
+                    '<span>' + hourLabel(h) + '</span>' +
+                    '<input type="number" min="0" step="10" data-schedule-hour="' + h + '" placeholder="off" value="' +
+                      (sched && sched[h] >= SCHEDULE_MIN_SEC ? sched[h] : '') + '" aria-label="Check interval at ' + hourLabel(h) + ' in seconds">' +
+                  '</label>';
+                }
+                return rows;
+              })() +
+            '</div>' +
+            '<span class="hint">Seconds between checks for each hour of the day. Leave blank for off. Requires the schedule toggle above.</span>' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="f-escalation">Escalation reminder after (minutes, 0 = off)</label>' +
             '<input id="f-escalation" name="escalationMinutes" type="number" min="0" value="' + (typeof b.escalationMinutes === 'number' ? b.escalationMinutes : 0) + '">' +
           '</div>' +
@@ -2073,6 +2105,14 @@
       var alertWebhook = ((document.getElementById('f-alert-webhook') || {}).value || '').trim();
       var token = form.token.value.trim();
       var intervalSec = parseInt(form.interval.value, 10);
+      var scheduleOn = !!((document.getElementById('f-schedule-enabled') || {}).checked);
+      var scheduleValues = [];
+      var scheduleInputs = document.querySelectorAll('#f-schedule-grid input[data-schedule-hour]');
+      for (var si = 0; si < scheduleInputs.length; si++) {
+        var sv = parseInt(scheduleInputs[si].value, 10);
+        scheduleValues.push(isNaN(sv) ? 0 : sv);
+      }
+      var checkSchedule = scheduleOn ? normalizeSchedule(scheduleValues) : null;
       var latencyThresholdMs = parseInt(form.latency.value, 10);
       var missedHeartbeats = parseInt(form.missed.value, 10);
       var logAlerts = form.logAlerts.checked;
@@ -2124,6 +2164,7 @@
         bot.heartbeatUrl = heartbeatUrl;
         bot.alertWebhookUrl = alertWebhook;
         bot.intervalSec = intervalSec;
+        bot.checkSchedule = checkSchedule;
         bot.latencyThresholdMs = latencyThresholdMs;
         bot.missedHeartbeats = missedHeartbeats;
         bot.errorLogAlerts = logAlerts;
@@ -2185,6 +2226,7 @@
           latencyHistory: [],
           checkResults: [],
           intervalSec: intervalSec,
+          checkSchedule: checkSchedule,
           latencyThresholdMs: latencyThresholdMs,
           missedHeartbeats: missedHeartbeats,
           errorLogAlerts: logAlerts,
@@ -2209,6 +2251,45 @@
       render();
     });
     var endpointEl = document.getElementById('f-endpoint');
+    var scheduleToggle = document.getElementById('f-schedule-enabled');
+    var scheduleGrid = document.getElementById('f-schedule-grid');
+    var scheduleFill = document.getElementById('f-schedule-fill');
+    var scheduleDay = document.getElementById('f-schedule-day');
+    var scheduleNight = document.getElementById('f-schedule-night');
+    function syncScheduleGrid() {
+      if (!scheduleGrid || !scheduleToggle) return;
+      scheduleGrid.classList.toggle('disabled', !scheduleToggle.checked);
+      var inputs = scheduleGrid.querySelectorAll('input[data-schedule-hour]');
+      for (var i = 0; i < inputs.length; i++) inputs[i].disabled = !scheduleToggle.checked;
+    }
+    if (scheduleToggle) {
+      scheduleToggle.addEventListener('change', function () {
+        if (scheduleToggle.checked && !scheduleGrid.querySelector('input[value]:not([value=""])')) {
+          var inputs = scheduleGrid.querySelectorAll('input[data-schedule-hour]');
+          for (var i = 0; i < inputs.length; i++) inputs[i].value = '';
+        }
+        syncScheduleGrid();
+      });
+      syncScheduleGrid();
+    }
+    if (scheduleFill && scheduleGrid) {
+      scheduleFill.addEventListener('click', function () {
+        var dayVal = parseInt(scheduleDay ? scheduleDay.value : '', 10);
+        var nightVal = parseInt(scheduleNight ? scheduleNight.value : '', 10);
+        if (isNaN(dayVal) || dayVal < SCHEDULE_MIN_SEC) dayVal = null;
+        if (isNaN(nightVal) || nightVal < SCHEDULE_MIN_SEC) nightVal = null;
+        if (dayVal === null && nightVal === null) return;
+        if (scheduleToggle) scheduleToggle.checked = true;
+        var inputs = scheduleGrid.querySelectorAll('input[data-schedule-hour]');
+        for (var i = 0; i < inputs.length; i++) {
+          var hour = parseInt(inputs[i].getAttribute('data-schedule-hour'), 10);
+          var isDay = hour >= 8 && hour < 20;
+          var val = isDay ? dayVal : nightVal;
+          if (val !== null) inputs[i].value = String(val);
+        }
+        syncScheduleGrid();
+      });
+    }
     var pathEl = document.getElementById('f-check-path');
     var queryEl = document.getElementById('f-check-query');
     var previewEl = document.getElementById('f-url-preview');
@@ -2583,6 +2664,79 @@
     setupAutoCheck();
   });
 
+  /* Day and night check schedules */
+  var SCHEDULE_MIN_SEC = 10;
+
+  function hourLabel(h) {
+    var suffix = h < 12 ? 'am' : 'pm';
+    var display = h % 12 === 0 ? 12 : h % 12;
+    return display + suffix;
+  }
+
+  function normalizeSchedule(list) {
+    if (!Array.isArray(list) || list.length !== 24) return null;
+    var out = [];
+    for (var i = 0; i < 24; i++) {
+      var value = parseInt(list[i], 10);
+      if (!(value >= SCHEDULE_MIN_SEC) || value > 86400) value = 0;
+      out.push(value || 0);
+    }
+    var any = out.some(function (v) { return v >= SCHEDULE_MIN_SEC; });
+    return any ? out : null;
+  }
+
+  function scheduleEnabled(bot) {
+    return !!bot && Array.isArray(bot.checkSchedule) && bot.checkSchedule.length === 24;
+  }
+
+  function currentScheduleInterval(bot) {
+    if (scheduleEnabled(bot)) {
+      var hour = new Date().getHours();
+      var value = bot.checkSchedule[hour];
+      if (typeof value === 'number' && value >= SCHEDULE_MIN_SEC) return value;
+      if (typeof value === 'number' && value === 0) return 0;
+    }
+    return bot && bot.intervalSec ? bot.intervalSec : 30;
+  }
+
+  function formatIntervalSeconds(sec) {
+    if (!(sec >= SCHEDULE_MIN_SEC)) return 'off';
+    if (sec >= 3600) {
+      var hrs = Math.floor(sec / 3600);
+      var rem = Math.round((sec % 3600) / 60);
+      return hrs + 'h' + (rem ? ' ' + rem + 'm' : '');
+    }
+    if (sec >= 60) {
+      var mins = Math.floor(sec / 60);
+      var rest = sec % 60;
+      return mins + 'm' + (rest ? ' ' + rest + 's' : '');
+    }
+    return sec + 's';
+  }
+
+  function scheduleSummary(bot) {
+    if (!scheduleEnabled(bot)) return '';
+    var parts = [];
+    var runStart = null;
+    var runValue = null;
+    for (var h = 0; h <= 24; h++) {
+      var v = h < 24 ? bot.checkSchedule[h] : -1;
+      if (runStart !== null && v !== runValue) {
+        var endLabel = hourLabel(h === 24 ? 0 : h);
+        parts.push(hourLabel(runStart) + '–' + endLabel + ' ' +
+          (runValue >= SCHEDULE_MIN_SEC ? formatIntervalSeconds(runValue) : 'off'));
+        runStart = null;
+        runValue = null;
+      }
+      if (h < 24 && v !== runValue && runStart === null) {
+        runStart = h;
+        runValue = v;
+      }
+    }
+    if (!parts.length) return 'All hours off';
+    return parts.join(' · ');
+  }
+
   function setupAutoCheck() {
     if (autoTimer) {
       clearInterval(autoTimer);
@@ -2594,7 +2748,9 @@
         var now = Date.now();
         state.bots.forEach(function (bot) {
           if (bot._checking) return;
-          var intervalMs = (bot.intervalSec || 30) * 1000;
+          var sec = currentScheduleInterval(bot);
+          if (!(sec >= SCHEDULE_MIN_SEC)) return;
+          var intervalMs = sec * 1000;
           if (!bot.lastCheck || now - bot.lastCheck >= intervalMs) {
             checkBot(bot);
           }
@@ -4270,6 +4426,31 @@
     return label + ': ' + day.pct + '% uptime (' + day.total + (day.total === 1 ? ' check' : ' checks') + ')';
   }
 
+  function renderSchedulePanel(bot) {
+    if (!scheduleEnabled(bot)) return '';
+    var now = new Date();
+    var current = currentScheduleInterval(bot);
+    var nextHour = (now.getHours() + 1) % 24;
+    var nextVal = bot.checkSchedule[nextHour];
+    return '<div class="latency-chart-wrap schedule-panel">' +
+      '<div class="latency-chart-head">' +
+        '<strong>Check schedule</strong>' +
+        '<span>' + esc(hourLabel(now.getHours()) + ': ' + formatIntervalSeconds(current)) + '</span>' +
+      '</div>' +
+      '<div class="schedule-bar">' +
+        bot.checkSchedule.map(function (v, h) {
+          var cls = v >= SCHEDULE_MIN_SEC ? 'day' : 'off';
+          if (h === now.getHours()) cls += ' current';
+          return '<span class="schedule-bar-hour ' + cls + '" title="' + esc(hourLabel(h) + ': ' + formatIntervalSeconds(v)) + '"></span>';
+        }).join('') +
+      '</div>' +
+      '<div class="schedule-axis"><span>' + esc(hourLabel(0)) + '</span><span>' + esc(hourLabel(12)) + '</span><span>' + esc(hourLabel(23)) + '</span></div>' +
+      '<div class="schedule-summary">' + esc(scheduleSummary(bot)) + '</div>' +
+      '<div class="schedule-next">Next ' + esc(hourLabel(nextHour)) + ': ' +
+        esc(nextVal >= SCHEDULE_MIN_SEC ? 'every ' + formatIntervalSeconds(nextVal) : 'off') + '</div>' +
+    '</div>';
+  }
+
   function renderHeartbeatPanel(bot) {
     var url = heartbeatUrlFor(bot);
     if (!url) {
@@ -4498,12 +4679,16 @@
             renderLatencyChart(bot) +
             renderUptimeChart(bot) +
             renderHeartbeatPanel(bot) +
+            renderSchedulePanel(bot) +
             (bot.runbook
               ? '<div class="bot-runbook"><span class="bot-runbook-label">Runbook / note</span>' + esc(bot.runbook) + '</div>'
               : '') +
             alertHtml +
             '<div class="detail-settings">' +
               '<span class="detail-setting">Check every ' + (bot.intervalSec || 30) + 's</span>' +
+              (scheduleEnabled(bot)
+                ? '<span class="detail-setting">Schedule: ' + esc(scheduleSummary(bot)) + '</span>'
+                : '') +
               '<span class="detail-setting">Latency limit ' + (bot.latencyThresholdMs || 300) + ' ms</span>' +
               '<span class="detail-setting">Missed beats ' + (bot.missedHeartbeats || 2) + '</span>' +
               (bot.maintenanceStart && bot.maintenanceEnd
@@ -5323,6 +5508,7 @@
           }).slice(-20)
         : [],
       intervalSec: typeof bot.intervalSec === 'number' && bot.intervalSec >= 5 ? bot.intervalSec : 30,
+      checkSchedule: normalizeSchedule(bot.checkSchedule),
       latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
       missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2,
       uptimeThreshold: typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100 ? bot.uptimeThreshold : 95,
