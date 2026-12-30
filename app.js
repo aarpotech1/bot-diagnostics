@@ -73,7 +73,10 @@
       latencyHistory: [],
       intervalSec: 30,
       latencyThresholdMs: 300,
-      missedHeartbeats: 2
+      missedHeartbeats: 2,
+      checkMethod: 'GET',
+      checkHeaders: '',
+      expectedStatus: 200
     };
   }
 
@@ -111,6 +114,9 @@
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
         if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
+        if (bot.checkMethod !== 'GET' && bot.checkMethod !== 'HEAD' && bot.checkMethod !== 'POST') bot.checkMethod = 'GET';
+        if (typeof bot.checkHeaders !== 'string') bot.checkHeaders = '';
+        if (typeof bot.expectedStatus !== 'number' || bot.expectedStatus < 100 || bot.expectedStatus > 599) bot.expectedStatus = 200;
       });
       return parsed;
     } catch (e) {
@@ -254,15 +260,40 @@
     }
   }
 
+  function parseCustomHeaders(text) {
+    var headers = {};
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var idx = line.indexOf(':');
+      if (idx <= 0) return;
+      var key = line.slice(0, idx).trim();
+      var value = line.slice(idx + 1).trim();
+      if (key) headers[key] = value;
+    });
+    return headers;
+  }
+
+  function hasHeader(headers, name) {
+    var lower = name.toLowerCase();
+    return Object.keys(headers).some(function (key) {
+      return key.toLowerCase() === lower;
+    });
+  }
+
   async function probe(bot) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, CHECK_TIMEOUT);
     var start = performance.now();
-    var headers = {};
-    if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+    var method = bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET';
+    var expected = (typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599)
+      ? bot.expectedStatus
+      : 200;
+    var headers = parseCustomHeaders(bot.checkHeaders);
+    if (bot.token && !hasHeader(headers, 'authorization')) {
+      headers.Authorization = 'Bearer ' + bot.token;
+    }
     try {
       var res = await fetch(bot.endpoint, {
-        method: 'GET',
+        method: method,
         headers: headers,
         mode: 'cors',
         cache: 'no-store',
@@ -270,8 +301,8 @@
       });
       clearTimeout(timer);
       var latency = Math.round(performance.now() - start);
-      if (res.status >= 500) {
-        return { ok: false, error: 'HTTP ' + res.status, httpStatus: res.status };
+      if (res.status !== expected) {
+        return { ok: false, error: 'Expected HTTP ' + expected + ', got ' + res.status, httpStatus: res.status };
       }
       return { ok: true, latency: latency, httpStatus: res.status };
     } catch (err) {
@@ -279,7 +310,7 @@
       // "blocked by CORS" from "endpoint is down".
       try {
         var res2 = await fetch(bot.endpoint, {
-          method: 'GET',
+          method: method,
           mode: 'no-cors',
           cache: 'no-store',
           signal: controller.signal
@@ -289,7 +320,10 @@
         if (res2 && (res2.type === 'opaque' || res2.status === 0)) {
           return { ok: true, latency: latency2, httpStatus: null, note: 'Reachable (response blocked by CORS)' };
         }
-        return { ok: false, error: 'HTTP ' + res2.status, httpStatus: res2.status };
+        if (res2.status !== expected) {
+          return { ok: false, error: 'Expected HTTP ' + expected + ', got ' + res2.status, httpStatus: res2.status };
+        }
+        return { ok: true, latency: latency2, httpStatus: res2.status };
       } catch (err2) {
         clearTimeout(timer);
         var message = err && err.name === 'AbortError' ? 'Timed out after ' + (CHECK_TIMEOUT / 1000) + 's' : 'Unreachable';
@@ -588,6 +622,24 @@
           '</div>' +
           '<div class="field-row">' +
             '<div class="field">' +
+              '<label for="f-method">Check method</label>' +
+              '<select id="f-method" name="checkMethod">' +
+                '<option value="GET"' + ((b.checkMethod || 'GET') === 'GET' ? ' selected' : '') + '>GET</option>' +
+                '<option value="HEAD"' + (b.checkMethod === 'HEAD' ? ' selected' : '') + '>HEAD</option>' +
+                '<option value="POST"' + (b.checkMethod === 'POST' ? ' selected' : '') + '>POST</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-expected">Expected status</label>' +
+              '<input id="f-expected" name="expectedStatus" type="number" min="100" max="599" value="' + (b.expectedStatus || 200) + '">' +
+            '</div>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-headers">Custom headers (one per line, Name: Value)</label>' +
+            '<textarea id="f-headers" name="checkHeaders" class="headers-input" rows="2" placeholder="X-Api-Key: secret">' + esc(b.checkHeaders || '') + '</textarea>' +
+          '</div>' +
+          '<div class="field-row">' +
+            '<div class="field">' +
               '<label for="f-interval">Check every (s)</label>' +
               '<input id="f-interval" name="interval" type="number" min="5" value="' + (b.intervalSec || 30) + '">' +
             '</div>' +
@@ -627,6 +679,11 @@
       var latencyThresholdMs = parseInt(form.latency.value, 10);
       var missedHeartbeats = parseInt(form.missed.value, 10);
       var logAlerts = form.logAlerts.checked;
+      var checkMethod = (document.getElementById('f-method') || {}).value || 'GET';
+      if (checkMethod !== 'GET' && checkMethod !== 'HEAD' && checkMethod !== 'POST') checkMethod = 'GET';
+      var expectedStatus = parseInt((document.getElementById('f-expected') || {}).value, 10);
+      if (!(expectedStatus >= 100 && expectedStatus <= 599)) expectedStatus = 200;
+      var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       if (!(intervalSec >= 5)) intervalSec = 30;
       if (!(latencyThresholdMs >= 1)) latencyThresholdMs = 300;
       if (!(missedHeartbeats >= 1)) missedHeartbeats = 2;
@@ -641,6 +698,9 @@
         bot.latencyThresholdMs = latencyThresholdMs;
         bot.missedHeartbeats = missedHeartbeats;
         bot.errorLogAlerts = logAlerts;
+        bot.checkMethod = checkMethod;
+        bot.checkHeaders = checkHeaders;
+        bot.expectedStatus = expectedStatus;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -674,7 +734,10 @@
           intervalSec: intervalSec,
           latencyThresholdMs: latencyThresholdMs,
           missedHeartbeats: missedHeartbeats,
-          errorLogAlerts: logAlerts
+          errorLogAlerts: logAlerts,
+          checkMethod: checkMethod,
+          checkHeaders: checkHeaders,
+          expectedStatus: expectedStatus
         });
       }
       saveState();
@@ -2088,7 +2151,10 @@
         : [],
       intervalSec: typeof bot.intervalSec === 'number' && bot.intervalSec >= 5 ? bot.intervalSec : 30,
       latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
-      missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2
+      missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2,
+      checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
+      checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
+      expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200
     };
   }
 
