@@ -160,6 +160,8 @@
       checkMethod: 'GET',
       checkHeaders: '',
       expectedStatus: 200,
+      responseHeaderName: '',
+      responseHeaderValue: '',
       retryCount: 2,
       maintenanceStart: '',
       maintenanceEnd: '',
@@ -268,6 +270,8 @@
         if (typeof bot.uptimeThreshold !== 'number' || bot.uptimeThreshold < 1 || bot.uptimeThreshold > 100) bot.uptimeThreshold = 95;
         if (typeof bot.escalationMinutes !== 'number' || bot.escalationMinutes < 0) bot.escalationMinutes = 0;
         if (typeof bot.responseBudgetMs !== 'number' || bot.responseBudgetMs < 0) bot.responseBudgetMs = 0;
+        if (typeof bot.responseHeaderName !== 'string') bot.responseHeaderName = '';
+        if (typeof bot.responseHeaderValue !== 'string') bot.responseHeaderValue = '';
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
@@ -433,7 +437,8 @@
       bot.status = 'online';
       bot.latency = result.latency;
       bot.httpStatus = result.httpStatus === undefined ? null : result.httpStatus;
-      bot.error = result.note || null;
+      bot.error = result.degraded ? ('Degraded: ' + result.note) : (result.note || null);
+      bot.degraded = !!result.degraded;
       bot.lastOk = Date.now();
       if (prev !== 'online' || !bot.onlineSince) bot.onlineSince = Date.now();
       if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
@@ -446,6 +451,7 @@
       bot.latency = null;
       bot.httpStatus = result.httpStatus === undefined ? null : result.httpStatus;
       bot.error = result.error || 'Unreachable';
+      bot.degraded = false;
       bot.onlineSince = null;
     }
     if (prev !== 'unknown' && prev !== bot.status) {
@@ -528,6 +534,26 @@
     });
   }
 
+  function verifyResponseHeader(bot, headers) {
+    var name = (bot.responseHeaderName || '').trim();
+    if (!name || !headers) return '';
+    var expectedValue = typeof bot.responseHeaderValue === 'string' ? bot.responseHeaderValue.trim() : '';
+    var actual = null;
+    try {
+      actual = headers.get(name);
+    } catch (e) {
+      actual = null;
+    }
+    if (actual === null || actual === undefined) {
+      return 'Degraded: response header "' + name + '" is missing' +
+        (expectedValue ? ' (expected "' + expectedValue + '")' : '');
+    }
+    if (expectedValue && actual.trim() !== expectedValue) {
+      return 'Degraded: response header "' + name + '" was "' + actual + '", expected "' + expectedValue + '"';
+    }
+    return '';
+  }
+
   async function probe(bot) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, CHECK_TIMEOUT);
@@ -553,6 +579,10 @@
       var latency = Math.round(performance.now() - start);
       if (res.status !== expected) {
         return { ok: false, error: 'Expected HTTP ' + expected + ', got ' + res.status, httpStatus: res.status };
+      }
+      var headerCheck = verifyResponseHeader(bot, res.headers);
+      if (headerCheck) {
+        return { ok: true, degraded: true, latency: latency, httpStatus: res.status, note: headerCheck };
       }
       return { ok: true, latency: latency, httpStatus: res.status };
     } catch (err) {
@@ -765,7 +795,13 @@
       var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
       var errorLine = bot.error && bot.status !== 'online'
         ? '<div class="bot-error">' + esc(bot.error) + '</div>'
-        : (bot.error ? '<div class="bot-error" style="color:var(--muted)">' + esc(bot.error) + '</div>' : '');
+        : (bot.error
+            ? '<div class="bot-error" style="color:' + (bot.degraded ? '#b45309' : 'var(--muted)') + '">' + esc(bot.error) + '</div>'
+            : '');
+      if (bot.status === 'online' && bot.degraded) {
+        alerts = alerts.concat([{ type: 'latency', label: 'Degraded: response header mismatch' }]);
+        flagged = true;
+      }
       var alertLine = '';
       if (flagged) {
         alertLine = '<div class="alert-badges">' + alerts.map(function (alert) {
@@ -1414,6 +1450,16 @@
               '<input id="f-retry-count" name="retryCount" type="number" min="0" max="5" value="' + (typeof b.retryCount === 'number' ? b.retryCount : 2) + '">' +
             '</div>' +
           '</div>' +
+          '<div class="field-row two">' +
+            '<div class="field">' +
+              '<label for="f-resp-header-name">Expected response header</label>' +
+              '<input id="f-resp-header-name" name="responseHeaderName" placeholder="X-Bot-Status" value="' + esc(b.responseHeaderName || '') + '">' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-resp-header-value">Expected value</label>' +
+              '<input id="f-resp-header-value" name="responseHeaderValue" placeholder="ok" value="' + esc(b.responseHeaderValue || '') + '">' +
+            '</div>' +
+          '</div>' +
           '<div class="field">' +
             '<label for="f-headers">Custom headers (one per line, Name: Value)</label>' +
             '<textarea id="f-headers" name="checkHeaders" class="headers-input" rows="2" placeholder="X-Api-Key: secret">' + esc(b.checkHeaders || '') + '</textarea>' +
@@ -1512,6 +1558,8 @@
       var responseBudgetMs = parseInt((document.getElementById('f-response-budget') || {}).value, 10);
       if (isNaN(responseBudgetMs) || responseBudgetMs < 0) responseBudgetMs = 0;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
+      var responseHeaderName = ((document.getElementById('f-resp-header-name') || {}).value || '').trim();
+      var responseHeaderValue = ((document.getElementById('f-resp-header-value') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
       var runbook = ((document.getElementById('f-runbook') || {}).value || '').trim();
@@ -1546,6 +1594,8 @@
         bot.checkMethod = checkMethod;
         bot.checkHeaders = checkHeaders;
         bot.expectedStatus = expectedStatus;
+        bot.responseHeaderName = responseHeaderName;
+        bot.responseHeaderValue = responseHeaderValue;
         bot.retryCount = retryCount;
         bot.uptimeThreshold = uptimeThreshold;
         bot.escalationMinutes = escalationMinutes;
@@ -1600,6 +1650,8 @@
           checkMethod: checkMethod,
           checkHeaders: checkHeaders,
           expectedStatus: expectedStatus,
+          responseHeaderName: responseHeaderName,
+          responseHeaderValue: responseHeaderValue,
           retryCount: retryCount,
           uptimeThreshold: uptimeThreshold,
           escalationMinutes: escalationMinutes,
@@ -3517,6 +3569,7 @@
               '<div class="metric"><span class="metric-label">Last heartbeat</span><span class="metric-value">' + timeAgo(bot.lastCheck) + '</span></div>' +
             '</div>' +
             renderCheckStrip(bot) +
+            (bot.status === 'online' && bot.degraded ? '<div class="bot-error" style="color:#b45309">' + esc(bot.error || 'Degraded') + '</div>' : '') +
             renderLatencyChart(bot) +
             (bot.runbook
               ? '<div class="bot-runbook"><span class="bot-runbook-label">Runbook / note</span>' + esc(bot.runbook) + '</div>'
@@ -4282,6 +4335,8 @@
       uptimeThreshold: typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100 ? bot.uptimeThreshold : 95,
       escalationMinutes: typeof bot.escalationMinutes === 'number' && bot.escalationMinutes >= 0 ? Math.floor(bot.escalationMinutes) : 0,
       responseBudgetMs: typeof bot.responseBudgetMs === 'number' && bot.responseBudgetMs >= 0 ? Math.floor(bot.responseBudgetMs) : 0,
+      responseHeaderName: typeof bot.responseHeaderName === 'string' ? bot.responseHeaderName : '',
+      responseHeaderValue: typeof bot.responseHeaderValue === 'string' ? bot.responseHeaderValue : '',
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
