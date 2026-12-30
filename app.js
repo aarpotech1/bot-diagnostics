@@ -32,6 +32,8 @@
     bulkCheck: document.getElementById('bulk-check'),
     bulkMute: document.getElementById('bulk-mute'),
     bulkUnmute: document.getElementById('bulk-unmute'),
+    botSearch: document.getElementById('bot-search'),
+    botSearchClear: document.getElementById('bot-search-clear'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -500,6 +502,7 @@
   }
 
   var selectedBots = {};
+  var botSearchQuery = '';
 
   function renderBulkBar() {
     if (!els.bulkSelectAll) return;
@@ -543,7 +546,20 @@
       els.botList.innerHTML = '<div class="empty">No bots yet. Add a bot to start checking its health.</div>';
       return;
     }
-    els.botList.innerHTML = state.bots.map(function (bot) {
+    var query = botSearchQuery.trim().toLowerCase();
+    var visibleBots = !query ? state.bots : state.bots.filter(function (bot) {
+      var haystack = [
+        bot.name || '',
+        bot.environment || '',
+        bot.simulated ? 'simulated' : buildCheckUrl(bot)
+      ].join('\n').toLowerCase();
+      return haystack.indexOf(query) !== -1;
+    });
+    if (!visibleBots.length) {
+      els.botList.innerHTML = '<div class="empty">No bots match "' + esc(botSearchQuery.trim()) + '".</div>';
+      return;
+    }
+    els.botList.innerHTML = visibleBots.map(function (bot) {
       var alerts = botAlerts(bot);
       var flagged = alerts.length > 0;
       var endpointLabel = bot.simulated ? 'Simulated bot' : esc(buildCheckUrl(bot));
@@ -2828,6 +2844,9 @@
       renderForwardStatus();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
       selectedBots = {};
+      botSearchQuery = '';
+      if (els.botSearch) els.botSearch.value = '';
+      if (els.botSearchClear) els.botSearchClear.hidden = true;
       render();
       renderWebhookTestResult();
       if (state.bots.length) selectLogBot(state.bots[0].id);
@@ -3017,6 +3036,23 @@
     });
   }
 
+  function initBotSearch() {
+    if (!els.botSearch) return;
+    els.botSearch.addEventListener('input', function () {
+      botSearchQuery = els.botSearch.value;
+      if (els.botSearchClear) els.botSearchClear.hidden = !botSearchQuery.trim();
+      renderBots();
+    });
+    if (els.botSearchClear) {
+      els.botSearchClear.addEventListener('click', function () {
+        els.botSearch.value = '';
+        botSearchQuery = '';
+        els.botSearchClear.hidden = true;
+        renderBots();
+      });
+    }
+  }
+
   render();
   initLogs();
   initCommandTester();
@@ -3029,6 +3065,7 @@
   initOverview();
   initIncidentFilter();
   initBulkActions();
+  initBotSearch();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
