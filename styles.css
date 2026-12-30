@@ -3188,6 +3188,34 @@ body.search-open {
   color: var(--accent-text);
 }
 
+.panel-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  border-radius: 8px;
+  color: var(--muted);
+  flex: none;
+}
+
+.panel-collapse-btn svg {
+  transition: transform 0.15s ease;
+}
+
+.panel.panel-collapsed .panel-collapse-btn svg {
+  transform: rotate(-90deg);
+}
+
+.panel.panel-collapsed > :not(.panel-head) {
+  display: none !important;
+}
+
+.panel-head h2 {
+  margin-right: auto;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

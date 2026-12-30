@@ -179,6 +179,7 @@
       theme: 'system',
       passcodeHash: '',
       prettyJson: false,
+      collapsedPanels: {},
       retention: { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 },
       autoCheck: true
     };
@@ -222,6 +223,7 @@
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
       if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
       if (typeof parsed.prettyJson !== 'boolean') parsed.prettyJson = false;
+      if (!parsed.collapsedPanels || typeof parsed.collapsedPanels !== 'object') parsed.collapsedPanels = {};
       if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
       parsed.logFilters = parsed.logFilters.filter(function (f) {
         return f && typeof f.name === 'string';
@@ -2092,6 +2094,59 @@
     if (els.prettyJsonWebhook) els.prettyJsonWebhook.checked = !!state.prettyJson;
   }
 
+  /* Collapsible dashboard panels */
+  var CHEVRON_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+
+  function panelMeta(panel) {
+    var head = panel.querySelector('.panel-head');
+    var heading = head ? head.querySelector('h2') : null;
+    var name = heading ? heading.textContent.trim() : 'panel';
+    var id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'panel';
+    return { head: head, name: name, id: id };
+  }
+
+  function applyCollapsedPanels() {
+    var panels = document.querySelectorAll('main > section.panel');
+    for (var i = 0; i < panels.length; i++) {
+      var panel = panels[i];
+      var meta = panelMeta(panel);
+      if (!meta.head) continue;
+      var collapsed = !!(state.collapsedPanels && state.collapsedPanels[meta.id]);
+      panel.classList.toggle('panel-collapsed', collapsed);
+      var btn = panel.querySelector('.panel-collapse-btn');
+      if (btn) {
+        btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        btn.setAttribute('aria-label', (collapsed ? 'Expand ' : 'Collapse ') + meta.name);
+      }
+    }
+  }
+
+  function initCollapsiblePanels() {
+    var panels = document.querySelectorAll('main > section.panel');
+    for (var i = 0; i < panels.length; i++) {
+      var panel = panels[i];
+      var meta = panelMeta(panel);
+      if (!meta.head) continue;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'panel-collapse-btn';
+      btn.setAttribute('data-panel-toggle', meta.id);
+      btn.setAttribute('aria-expanded', 'true');
+      btn.innerHTML = CHEVRON_SVG;
+      meta.head.appendChild(btn);
+      (function (idd) {
+        btn.addEventListener('click', function () {
+          if (!state.collapsedPanels || typeof state.collapsedPanels !== 'object') state.collapsedPanels = {};
+          if (state.collapsedPanels[idd]) delete state.collapsedPanels[idd];
+          else state.collapsedPanels[idd] = true;
+          saveState();
+          applyCollapsedPanels();
+        });
+      })(meta.id);
+    }
+    applyCollapsedPanels();
+  }
+
   function initPrettyJson() {
     function onChange(checked) {
       state.prettyJson = !!checked;
@@ -3898,6 +3953,7 @@
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
       prettyJson: data.prettyJson === true,
+      collapsedPanels: data.collapsedPanels && typeof data.collapsedPanels === 'object' ? data.collapsedPanels : {},
       retention: (function () {
         var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
         var src = data.retention && typeof data.retention === 'object' ? data.retention : {};
@@ -3940,6 +3996,7 @@
       theme: state.theme,
       passcodeHash: state.passcodeHash,
       prettyJson: state.prettyJson,
+      collapsedPanels: state.collapsedPanels,
       retention: state.retention,
       autoCheck: state.autoCheck
     };
@@ -5457,6 +5514,7 @@
   initPasscode();
   initSearch();
   initPrettyJson();
+  initCollapsiblePanels();
   applyRetention();
   renderCmdBotOptions();
   renderCmd();
