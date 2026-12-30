@@ -26,7 +26,8 @@
     cmdClear: document.getElementById('cmd-clear'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
-    webhookList: document.getElementById('webhook-list')
+    webhookList: document.getElementById('webhook-list'),
+    detailRoot: document.getElementById('detail-root')
   };
 
   var state = loadState();
@@ -345,7 +346,7 @@
       }
       return (
         '<article class="bot-card ' + bot.status + (flagged ? ' flagged' : '') + '">' +
-          '<div class="bot-top">' +
+          '<div class="bot-top" data-action="open-detail" data-id="' + bot.id + '">' +
             '<div class="bot-id">' +
               '<span class="dot ' + bot.status + '"></span>' +
               '<div>' +
@@ -436,6 +437,7 @@
     }
     renderWebhookBotOptions();
     renderWebhookList();
+    renderDetail();
   }
 
   function openModal(bot) {
@@ -580,6 +582,10 @@
     if (action === 'check' && id) {
       var bot = findBot(id);
       if (bot) checkBot(bot);
+      return;
+    }
+    if (action === 'open-detail' && id) {
+      openDetail(id);
       return;
     }
     if (action === 'edit' && id) {
@@ -1399,14 +1405,271 @@
     setInterval(webhookTick, 2500);
   }
 
+  /* Bot detail screen */
+  var detailView = {
+    botId: null,
+    tab: 'logs',
+    logEntries: [],
+    logKeys: {},
+    logHint: '',
+    logFetching: false,
+    logLastFetch: 0
+  };
+
+  function addDetailLogs(list) {
+    if (!list.length) return;
+    list.forEach(function (item) {
+      var key = item.time + '|' + item.level + '|' + item.message;
+      if (detailView.logKeys[key]) return;
+      detailView.logKeys[key] = true;
+      detailView.logEntries.push({ id: uid(), time: item.time, level: item.level, message: item.message });
+    });
+    detailView.logEntries.sort(function (a, b) { return a.time - b.time; });
+    if (detailView.logEntries.length > 200) {
+      detailView.logEntries = detailView.logEntries.slice(-200);
+      detailView.logKeys = {};
+      detailView.logEntries.forEach(function (entry) {
+        detailView.logKeys[entry.time + '|' + entry.level + '|' + entry.message] = true;
+      });
+    }
+  }
+
+  async function fetchDetailLogs(bot) {
+    if (!bot.logsUrl || detailView.logFetching) return;
+    detailView.logFetching = true;
+    try {
+      var headers = {};
+      if (bot.token) headers.Authorization = 'Bearer ' + bot.token;
+      var res = await fetch(bot.logsUrl, { method: 'GET', headers: headers, mode: 'cors', cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var text = await res.text();
+      if (detailView.botId === bot.id) {
+        detailView.logHint = '';
+        addDetailLogs(parseLogPayload(text));
+      }
+    } catch (err) {
+      if (detailView.botId === bot.id) {
+        detailView.logHint = 'Could not fetch logs: ' + (err && err.message ? err.message : 'unreachable');
+      }
+    }
+    detailView.logFetching = false;
+    detailView.logLastFetch = Date.now();
+    renderDetail();
+  }
+
+  function openDetail(botId) {
+    detailView.botId = botId;
+    detailView.tab = 'logs';
+    detailView.logEntries = [];
+    detailView.logKeys = {};
+    detailView.logHint = '';
+    detailView.logFetching = false;
+    detailView.logLastFetch = 0;
+    var bot = findBot(botId);
+    if (bot && bot.simulated) {
+      var now = Date.now();
+      for (var i = 8; i > 0; i--) {
+        var line = simulateLogLine();
+        line.time = now - i * 1200;
+        addDetailLogs([line]);
+      }
+    }
+    renderDetail();
+    if (bot && !bot.simulated) fetchDetailLogs(bot);
+  }
+
+  function renderDetail() {
+    if (!detailView.botId) {
+      els.detailRoot.innerHTML = '';
+      document.body.classList.remove('detail-open');
+      return;
+    }
+    var bot = findBot(detailView.botId);
+    if (!bot) {
+      detailView.botId = null;
+      els.detailRoot.innerHTML = '';
+      document.body.classList.remove('detail-open');
+      return;
+    }
+
+    var prevConsole = document.getElementById('detail-log-console');
+    var nearBottom = true;
+    if (prevConsole) {
+      nearBottom = prevConsole.scrollHeight - prevConsole.scrollTop - prevConsole.clientHeight <= 60;
+    }
+
+    var alerts = botAlerts(bot);
+    var alertHtml = '';
+    if (alerts.length) {
+      alertHtml = '<div class="alert-badges">' + alerts.map(function (alert) {
+        return '<span class="alert-badge ' + alert.type + '">' + esc(alert.label) + '</span>';
+      }).join('') + '</div>';
+    }
+    var endpointLabel = bot.simulated ? 'Simulated bot' : esc(bot.endpoint);
+    var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+    var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
+
+    var contentHtml = '';
+    if (detailView.tab === 'logs') {
+      var html = '';
+      if (detailView.logHint) html += '<div class="log-hint">' + esc(detailView.logHint) + '</div>';
+      var recentLogs = detailView.logEntries.slice(-80);
+      if (!recentLogs.length) {
+        html += '<div class="empty">' + (bot.simulated ? 'Waiting for log lines…' : 'No recent log lines. Configure a logs endpoint to fetch them.') + '</div>';
+      } else {
+        html += recentLogs.map(function (entry) {
+          return (
+            '<div class="log-line ' + entry.level + '">' +
+              '<span class="log-time">' + formatClock(entry.time) + '</span>' +
+              '<span class="log-level ' + entry.level + '">' + entry.level + '</span>' +
+              '<span class="log-msg">' + esc(entry.message) + '</span>' +
+            '</div>'
+          );
+        }).join('');
+      }
+      contentHtml = '<div class="console detail-console" id="detail-log-console">' + html + '</div>';
+    } else if (detailView.tab === 'tests') {
+      var botTests = state.tests.filter(function (t) { return t.botId === bot.id; }).slice(0, 20);
+      if (!botTests.length) {
+        contentHtml = '<div class="empty">No tests yet. Use the command tester to send this bot a command or message.</div>';
+      } else {
+        contentHtml = '<div class="detail-list">' + botTests.map(function (t) {
+          var preview = t.ok ? (t.response || '(empty response)') : (t.error || 'Request failed');
+          return (
+            '<div class="cmd-history-item ' + (t.ok ? 'ok' : 'fail') + '">' +
+              '<div class="cmd-history-top">' +
+                '<span class="history-time">' + formatClock(t.time) + '</span>' +
+                '<span>' + t.duration + ' ms</span>' +
+                (t.httpStatus !== null && t.httpStatus !== undefined ? '<span>HTTP ' + t.httpStatus + '</span>' : '') +
+              '</div>' +
+              '<div class="cmd-history-command">' + esc(t.text) + '</div>' +
+              '<div class="cmd-history-response' + (t.ok ? '' : ' fail') + '">' + esc(preview) + '</div>' +
+            '</div>'
+          );
+        }).join('') + '</div>';
+      }
+    } else {
+      var botEvents = state.webhookEvents.filter(function (e) { return e.botId === bot.id; }).slice(0, 20);
+      if (!botEvents.length) {
+        contentHtml = '<div class="empty">No incoming events yet for this bot.</div>';
+      } else {
+        contentHtml = '<div class="detail-list">' + botEvents.map(function (ev) {
+          var stClass = statusClass(ev.status);
+          var preview = ev.body.length > 180 ? ev.body.slice(0, 180) + '…' : ev.body;
+          return (
+            '<div class="event-item ' + stClass + '">' +
+              '<div class="event-main">' +
+                '<span class="method-badge ' + ev.method.toLowerCase() + '">' + esc(ev.method) + '</span>' +
+                '<span class="event-url">' + esc(ev.url) + '</span>' +
+                '<span class="status-badge ' + stClass + '">' + (ev.status || '—') + '</span>' +
+                '<span class="event-time">' + formatClock(ev.time) + '</span>' +
+              '</div>' +
+              '<div class="event-meta">' + (ev.duration !== null ? ev.duration + ' ms' : '—') + '</div>' +
+              (ev.body ? '<pre class="event-preview">' + esc(preview) + '</pre>' : '') +
+            '</div>'
+          );
+        }).join('') + '</div>';
+      }
+    }
+
+    els.detailRoot.innerHTML =
+      '<div class="detail-screen">' +
+        '<header class="detail-header">' +
+          '<button class="detail-back" data-action="close-detail" aria-label="Back">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
+          '</button>' +
+          '<div class="detail-title">' + esc(bot.name) + '</div>' +
+        '</header>' +
+        '<div class="detail-body">' +
+          '<section class="panel detail-summary">' +
+            '<div class="bot-top">' +
+              '<div class="bot-id">' +
+                '<span class="dot ' + bot.status + '"></span>' +
+                '<div>' +
+                  '<div class="bot-name">' + esc(bot.name) + '</div>' +
+                  '<div class="bot-endpoint">' + endpointLabel + '</div>' +
+                '</div>' +
+              '</div>' +
+              '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+            '</div>' +
+            '<div class="metrics">' +
+              '<div class="metric"><span class="metric-label">Latency</span><span class="metric-value">' + latency + '</span></div>' +
+              '<div class="metric"><span class="metric-label">Uptime</span><span class="metric-value">' + uptime + '</span></div>' +
+              '<div class="metric"><span class="metric-label">Last heartbeat</span><span class="metric-value">' + timeAgo(bot.lastCheck) + '</span></div>' +
+            '</div>' +
+            alertHtml +
+            '<div class="detail-settings">' +
+              '<span class="detail-setting">Check every ' + (bot.intervalSec || 30) + 's</span>' +
+              '<span class="detail-setting">Latency limit ' + (bot.latencyThresholdMs || 300) + ' ms</span>' +
+              '<span class="detail-setting">Missed beats ' + (bot.missedHeartbeats || 2) + '</span>' +
+            '</div>' +
+            '<div class="bot-actions">' +
+              '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
+              '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
+            '</div>' +
+          '</section>' +
+          '<div class="detail-tabs">' +
+            '<button class="detail-tab' + (detailView.tab === 'logs' ? ' active' : '') + '" data-action="detail-tab" data-tab="logs">Logs</button>' +
+            '<button class="detail-tab' + (detailView.tab === 'tests' ? ' active' : '') + '" data-action="detail-tab" data-tab="tests">Tests</button>' +
+            '<button class="detail-tab' + (detailView.tab === 'events' ? ' active' : '') + '" data-action="detail-tab" data-tab="events">Events</button>' +
+          '</div>' +
+          '<div class="detail-content">' + contentHtml + '</div>' +
+        '</div>' +
+      '</div>';
+
+    document.body.classList.add('detail-open');
+
+    if (detailView.tab === 'logs') {
+      var newConsole = document.getElementById('detail-log-console');
+      if (newConsole && nearBottom) newConsole.scrollTop = newConsole.scrollHeight;
+    }
+  }
+
+  function detailTick() {
+    if (!detailView.botId || detailView.tab !== 'logs') return;
+    var bot = findBot(detailView.botId);
+    if (!bot) return;
+    if (bot.simulated) {
+      var lines = [simulateLogLine()];
+      if (Math.random() < 0.35) lines.push(simulateLogLine());
+      addDetailLogs(lines);
+      renderDetail();
+    } else if (bot.logsUrl && Date.now() - detailView.logLastFetch > 4000) {
+      fetchDetailLogs(bot);
+    }
+  }
+
+  function initDetail() {
+    els.detailRoot.addEventListener('click', function (e) {
+      var target = e.target.closest('[data-action]');
+      if (!target) return;
+      var action = target.getAttribute('data-action');
+      if (action === 'close-detail') {
+        detailView.botId = null;
+        renderDetail();
+        return;
+      }
+      if (action === 'detail-tab') {
+        var tab = target.getAttribute('data-tab');
+        if (tab && tab !== detailView.tab) {
+          detailView.tab = tab;
+          renderDetail();
+        }
+      }
+    });
+    setInterval(detailTick, 900);
+  }
+
   render();
   initLogs();
   initCommandTester();
   initWebhook();
+  initDetail();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
   renderWebhookList();
+  renderDetail();
   setupAutoCheck();
   checkAll();
   setInterval(render, 10000);
