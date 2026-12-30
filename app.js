@@ -80,6 +80,7 @@
     testResult: document.getElementById('test-result'),
     webhookSearch: document.getElementById('webhook-search'),
     webhookClearFilters: document.getElementById('webhook-clear-filters'),
+    webhookExportCsv: document.getElementById('webhook-export-csv'),
     webhookMethodFilter: document.getElementById('webhook-method-filter'),
     webhookStatusFilter: document.getElementById('webhook-status-filter'),
     templateSelect: document.getElementById('template-select'),
@@ -3043,6 +3044,73 @@
     els.webhookBot.value = selected;
   }
 
+  function filteredWebhookEvents(bot) {
+    var items = state.webhookEvents.filter(function (e) { return e.botId === bot.id; });
+    var needle = (webhookView.search || '').trim().toLowerCase();
+    return items.filter(function (ev) {
+      if (webhookView.method !== 'all' && ev.method !== webhookView.method) return false;
+      if (webhookView.status !== 'all') {
+        var statusClassNum = Math.floor((ev.status || 0) / 100);
+        if (String(statusClassNum) !== webhookView.status) return false;
+      }
+      if (needle) {
+        var headersText = Object.keys(ev.headers || {}).map(function (key) {
+          return key + ' ' + ev.headers[key];
+        }).join(' ');
+        var haystack = [ev.method, ev.url, String(ev.status), ev.body || '', headersText].join('\n').toLowerCase();
+        if (haystack.indexOf(needle) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function exportWebhookEventsCsv() {
+    var bot = webhookView.botId ? findBot(webhookView.botId) : null;
+    if (!bot) return;
+    var events = filteredWebhookEvents(bot);
+    if (!events.length) {
+      forwardView.lastStatus = { ok: false, text: 'No events to export.', time: Date.now() };
+      renderForwardStatus();
+      return;
+    }
+    var rows = [['time', 'method', 'url', 'status', 'duration', 'body']];
+    events.forEach(function (ev) {
+      rows.push([
+        new Date(ev.time).toISOString(),
+        ev.method || '',
+        ev.url || '',
+        ev.status === null || ev.status === undefined ? '' : ev.status,
+        ev.duration === null || ev.duration === undefined ? '' : ev.duration,
+        ev.body || ''
+      ]);
+    });
+    var csv = '\uFEFF' + rows.map(function (row) {
+      return row.map(function (cell) {
+        var text = String(cell === null || cell === undefined ? '' : cell);
+        return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+      }).join(',');
+    }).join('\r\n') + '\r\n';
+    try {
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var slug = String(bot.name || 'bot').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'bot';
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = slug + '-events-' + stamp + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    } catch (e) {
+      forwardView.lastStatus = { ok: false, text: 'Could not export events.', time: Date.now() };
+      renderForwardStatus();
+    }
+  }
+
   function renderWebhookList() {
     var bot = webhookView.botId ? findBot(webhookView.botId) : null;
     els.webhookBot.value = webhookView.botId || (state.bots[0] ? state.bots[0].id : '');
@@ -3068,22 +3136,15 @@
       return;
     }
 
-    var needle = (webhookView.search || '').trim().toLowerCase();
-    var filtered = items.filter(function (ev) {
-      if (webhookView.method !== 'all' && ev.method !== webhookView.method) return false;
-      if (webhookView.status !== 'all') {
-        var statusClassNum = Math.floor((ev.status || 0) / 100);
-        if (String(statusClassNum) !== webhookView.status) return false;
-      }
-      if (needle) {
-        var headersText = Object.keys(ev.headers || {}).map(function (key) {
-          return key + ' ' + ev.headers[key];
-        }).join(' ');
-        var haystack = [ev.method, ev.url, String(ev.status), ev.body || '', headersText].join('\n').toLowerCase();
-        if (haystack.indexOf(needle) === -1) return false;
-      }
-      return true;
-    });
+    var items = state.webhookEvents.filter(function (e) { return e.botId === bot.id; });
+
+    if (!items.length) {
+      html += '<div class="empty">' + msg + '</div>';
+      els.webhookList.innerHTML = html;
+      return;
+    }
+
+    var filtered = filteredWebhookEvents(bot);
 
     if (!filtered.length) {
       html += '<div class="empty">No events match the current filters.</div>';
@@ -3324,6 +3385,9 @@
     if (els.templateSave) els.templateSave.addEventListener('click', saveCurrentTemplate);
     if (els.templateDelete) els.templateDelete.addEventListener('click', deleteSelectedTemplate);
     renderTemplateSelect();
+    if (els.webhookExportCsv) {
+      els.webhookExportCsv.addEventListener('click', exportWebhookEventsCsv);
+    }
     if (els.webhookSearch) {
       els.webhookSearch.addEventListener('input', function () {
         webhookView.search = els.webhookSearch.value;
