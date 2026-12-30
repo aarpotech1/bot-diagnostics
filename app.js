@@ -927,6 +927,43 @@
 
   var overviewFilter = 'all';
 
+  function renderOverviewSparkline(bot) {
+    var history = Array.isArray(bot.latencyHistory) ? bot.latencyHistory.slice(-12) : [];
+    if (!history.length) {
+      return '<span class="sparkline-empty">No latency yet</span>';
+    }
+    var threshold = bot.latencyThresholdMs || 300;
+    var W = 100;
+    var H = 18;
+    var pad = 2;
+    var peak = 0;
+    history.forEach(function (p) { if (p.ms > peak) peak = p.ms; });
+    var maxMs = Math.max(peak, threshold);
+    if (maxMs < 10) maxMs = 10;
+    function yFor(ms) { return H - pad - (ms / maxMs) * (H - pad * 2); }
+    function xFor(i) { return history.length === 1 ? W / 2 : pad + (i / (history.length - 1)) * (W - pad * 2); }
+    var coords = history.map(function (p, i) {
+      return { x: xFor(i), y: yFor(p.ms), ms: p.ms };
+    });
+    var points = coords.map(function (c) { return c.x.toFixed(1) + ',' + c.y.toFixed(1); }).join(' ');
+    var limitY = yFor(threshold).toFixed(1);
+    var spikes = '';
+    coords.forEach(function (c) {
+      if (c.ms > threshold) {
+        spikes += '<circle class="sparkline-spike" cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="1.6"/>';
+      }
+    });
+    var last = coords[coords.length - 1];
+    return '<svg class="sparkline" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Recent latency trend">' +
+      '<line class="sparkline-limit" x1="' + pad + '" y1="' + limitY + '" x2="' + (W - pad) + '" y2="' + limitY + '" stroke-width="1" stroke-dasharray="2 2"/>' +
+      (coords.length > 1
+        ? '<polyline class="sparkline-line" fill="none" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="' + points + '"/>'
+        : '') +
+      spikes +
+      '<circle class="sparkline-last" cx="' + last.x.toFixed(1) + '" cy="' + last.y.toFixed(1) + '" r="1.6"/>' +
+    '</svg>';
+  }
+
   function renderOverview() {
     var envs = [];
     state.bots.forEach(function (bot) {
@@ -964,6 +1001,7 @@
             '<span class="overview-tile-name">' + esc(bot.name) + '</span>' +
           '</span>' +
           '<span class="overview-tile-latency">' + latency + '</span>' +
+          renderOverviewSparkline(bot) +
           flagHtml +
         '</button>'
       );
