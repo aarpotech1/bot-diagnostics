@@ -27,6 +27,11 @@
     cmdPresets: document.getElementById('cmd-presets'),
     cmdSavePreset: document.getElementById('cmd-save-preset'),
     incidentFilter: document.getElementById('incident-filter'),
+    bulkSelectAll: document.getElementById('bulk-select-all'),
+    bulkCount: document.getElementById('bulk-count'),
+    bulkCheck: document.getElementById('bulk-check'),
+    bulkMute: document.getElementById('bulk-mute'),
+    bulkUnmute: document.getElementById('bulk-unmute'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -453,7 +458,30 @@
     return alerts;
   }
 
+  var selectedBots = {};
+
+  function renderBulkBar() {
+    if (!els.bulkSelectAll) return;
+    var total = state.bots.length;
+    var selectedCount = 0;
+    state.bots.forEach(function (bot) {
+      if (selectedBots[bot.id]) selectedCount++;
+    });
+    if (els.bulkCount) els.bulkCount.textContent = selectedCount + ' selected';
+    var bar = document.getElementById('bulk-bar');
+    if (bar) bar.style.display = total ? '' : 'none';
+    els.bulkSelectAll.checked = total > 0 && selectedCount === total;
+    els.bulkSelectAll.indeterminate = selectedCount > 0 && selectedCount < total;
+    els.bulkSelectAll.disabled = total === 0;
+    if (els.bulkCheck) els.bulkCheck.disabled = selectedCount === 0;
+    if (els.bulkMute) els.bulkMute.disabled = selectedCount === 0;
+    if (els.bulkUnmute) els.bulkUnmute.disabled = selectedCount === 0;
+  }
+
   function renderBots() {
+    Object.keys(selectedBots).forEach(function (id) {
+      if (!findBot(id)) delete selectedBots[id];
+    });
     if (!state.bots.length) {
       els.botList.innerHTML = '<div class="empty">No bots yet. Add a bot to start checking its health.</div>';
       return;
@@ -475,8 +503,12 @@
       }
       return (
         '<article class="bot-card ' + bot.status + (flagged ? ' flagged' : '') + '">' +
-          '<div class="bot-top" data-action="open-detail" data-id="' + bot.id + '">' +
-            '<div class="bot-id">' +
+          '<div class="bot-card-top">' +
+            '<label class="bot-select" title="Select bot">' +
+              '<input type="checkbox" data-select-bot data-id="' + bot.id + '"' + (selectedBots[bot.id] ? ' checked' : '') + '>' +
+            '</label>' +
+            '<div class="bot-top" data-action="open-detail" data-id="' + bot.id + '">' +
+              '<div class="bot-id">' +
               '<span class="dot ' + bot.status + '"></span>' +
               '<div>' +
                 '<div class="bot-name">' + esc(bot.name) + '</div>' +
@@ -489,6 +521,7 @@
               (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
               '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
             '</span>' +
+            '</div>' +
           '</div>' +
           '<div class="metrics">' +
             '<div class="metric"><span class="metric-label">Latency</span><span class="metric-value">' + latency + '</span></div>' +
@@ -689,6 +722,7 @@
     renderOverview();
     renderStats();
     renderBots();
+    renderBulkBar();
     renderHistory();
     renderIncidents();
     els.summary.textContent = 'Monitoring ' + state.bots.length + (state.bots.length === 1 ? ' bot' : ' bots');
@@ -2689,6 +2723,7 @@
       forwardView.lastStatus = null;
       renderForwardStatus();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
+      selectedBots = {};
       render();
       renderWebhookTestResult();
       if (state.bots.length) selectLogBot(state.bots[0].id);
@@ -2838,6 +2873,46 @@
     }
   }
 
+  function initBulkActions() {
+    if (!els.bulkSelectAll) return;
+    els.bulkSelectAll.addEventListener('change', function () {
+      if (els.bulkSelectAll.checked) {
+        state.bots.forEach(function (bot) { selectedBots[bot.id] = true; });
+      } else {
+        selectedBots = {};
+      }
+      renderBots();
+      renderBulkBar();
+    });
+    els.botList.addEventListener('change', function (e) {
+      var input = e.target && e.target.closest ? e.target.closest('input[data-select-bot]') : null;
+      if (!input) return;
+      var id = input.getAttribute('data-id');
+      if (input.checked) selectedBots[id] = true;
+      else delete selectedBots[id];
+      renderBulkBar();
+    });
+    els.bulkCheck.addEventListener('click', function () {
+      state.bots.forEach(function (bot) {
+        if (selectedBots[bot.id]) checkBot(bot);
+      });
+    });
+    els.bulkMute.addEventListener('click', function () {
+      state.bots.forEach(function (bot) {
+        if (selectedBots[bot.id]) bot.muted = true;
+      });
+      saveState();
+      render();
+    });
+    els.bulkUnmute.addEventListener('click', function () {
+      state.bots.forEach(function (bot) {
+        if (selectedBots[bot.id]) bot.muted = false;
+      });
+      saveState();
+      render();
+    });
+  }
+
   render();
   initLogs();
   initCommandTester();
@@ -2849,6 +2924,7 @@
   initReport();
   initOverview();
   initIncidentFilter();
+  initBulkActions();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();

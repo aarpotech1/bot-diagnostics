@@ -1937,6 +1937,72 @@ body.report-open {
   .severity-badge.medium { color: #fbbf24; }
 }
 
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+.bulk-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.bulk-select-all input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.bulk-count {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.bulk-actions .text-btn:disabled {
+  opacity: 0.4;
+}
+
+.bot-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.bot-select {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 3px;
+}
+
+.bot-select input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.bot-card-top .bot-top {
+  flex: 1;
+  min-width: 0;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

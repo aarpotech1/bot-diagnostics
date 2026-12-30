@@ -42,6 +42,18 @@
         <h2>Bots</h2>
         <button class="ghost" id="btn-add">+ Add bot</button>
       </div>
+      <div class="bulk-bar" id="bulk-bar">
+        <label class="bulk-select-all">
+          <input type="checkbox" id="bulk-select-all">
+          <span>Select all</span>
+        </label>
+        <span class="bulk-count" id="bulk-count">0 selected</span>
+        <div class="bulk-actions">
+          <button class="text-btn" id="bulk-check" type="button">Check</button>
+          <button class="text-btn" id="bulk-mute" type="button">Mute</button>
+          <button class="text-btn" id="bulk-unmute" type="button">Unmute</button>
+        </div>
+      </div>
       <div id="bot-list" class="bot-list"></div>
     </section>
 
