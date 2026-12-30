@@ -5,6 +5,7 @@
   var CHECK_TIMEOUT = 8000;
   var AUTO_TICK = 5000;
   var RETRY_DELAY_MS = 1500;
+  var HEARTBEAT_HISTORY_LIMIT = 10;
 
   var els = {
     stats: document.getElementById('stats'),
@@ -143,6 +144,10 @@
       logsUrl: '',
       commandUrl: '',
       eventsUrl: '',
+      heartbeatUrl: '',
+      heartbeatLastAt: null,
+      heartbeatPayload: '',
+      heartbeatHistory: [],
       environment: environment || '',
       owner: '',
       tags: [],
@@ -309,6 +314,13 @@
         if (typeof bot.snoozedUntil !== 'number' || !(bot.snoozedUntil > 0)) bot.snoozedUntil = 0;
         if (bot.snoozedUntil && bot.snoozedUntil < Date.now()) bot.snoozedUntil = 0;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
+        if (typeof bot.heartbeatUrl !== 'string') bot.heartbeatUrl = '';
+        if (typeof bot.heartbeatLastAt !== 'number' || !(bot.heartbeatLastAt > 0)) bot.heartbeatLastAt = null;
+        if (typeof bot.heartbeatPayload !== 'string') bot.heartbeatPayload = '';
+        if (!Array.isArray(bot.heartbeatHistory)) bot.heartbeatHistory = [];
+        bot.heartbeatHistory = bot.heartbeatHistory.filter(function (h) {
+          return h && typeof h.t === 'number' && typeof h.body === 'string';
+        }).slice(0, HEARTBEAT_HISTORY_LIMIT);
         if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
         if (!Array.isArray(bot.uptimeDays)) bot.uptimeDays = [];
         bot.uptimeDays = bot.uptimeDays.filter(function (row) {
@@ -912,6 +924,100 @@
     '</span>';
   }
 
+  /* Inbound heartbeat receiver */
+  function heartbeatWindowMs(bot) {
+    var intervalMs = (bot && bot.intervalSec ? bot.intervalSec : 30) * 1000;
+    var beats = bot && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2;
+    return intervalMs * beats;
+  }
+
+  function heartbeatUrlFor(bot) {
+    return bot && typeof bot.heartbeatUrl === 'string' ? bot.heartbeatUrl.trim() : '';
+  }
+
+  function heartbeatMissed(bot) {
+    if (!bot || !heartbeatUrlFor(bot)) return false;
+    if (!bot.heartbeatLastAt) return false;
+    return Date.now() - bot.heartbeatLastAt > heartbeatWindowMs(bot);
+  }
+
+  function heartbeatAgeLabel(bot) {
+    if (!bot || !heartbeatUrlFor(bot)) return 'Not configured';
+    if (!bot.heartbeatLastAt) return 'Waiting for first heartbeat';
+    return timeAgo(bot.heartbeatLastAt) + ' · ' + formatClock(bot.heartbeatLastAt);
+  }
+
+  function receiveHeartbeat(bot, payload, at) {
+    if (!bot) return false;
+    var now = typeof at === 'number' ? at : Date.now();
+    var body = payload === undefined || payload === null
+      ? ''
+      : (typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2));
+    bot.heartbeatLastAt = now;
+    bot.heartbeatPayload = body;
+    if (!Array.isArray(bot.heartbeatHistory)) bot.heartbeatHistory = [];
+    bot.heartbeatHistory.unshift({ t: now, body: body });
+    if (bot.heartbeatHistory.length > HEARTBEAT_HISTORY_LIMIT) {
+      bot.heartbeatHistory.length = HEARTBEAT_HISTORY_LIMIT;
+    }
+    if (bot._heartbeatMissedAlerted) {
+      bot._heartbeatMissedAlerted = false;
+    }
+    return true;
+  }
+
+  function simulateHeartbeatPayload(bot) {
+    return JSON.stringify({
+      event: 'heartbeat',
+      bot: bot.name,
+      shard: Math.floor(Math.random() * 4),
+      guilds: 10 + Math.floor(Math.random() * 400),
+      latency_ms: 20 + Math.floor(Math.random() * 180),
+      sent_at: new Date().toISOString()
+    }, null, 2);
+  }
+
+  function heartbeatTick() {
+    if (document.visibilityState !== 'visible') return;
+    var changed = false;
+    state.bots.forEach(function (bot) {
+      if (!heartbeatUrlFor(bot)) return;
+      if (bot.simulated) {
+        if (!bot.heartbeatLastAt || Date.now() - bot.heartbeatLastAt > (bot.intervalSec || 30) * 1000) {
+          receiveHeartbeat(bot, simulateHeartbeatPayload(bot));
+          changed = true;
+        }
+        return;
+      }
+      var missed = heartbeatMissed(bot);
+      if (missed && !bot._heartbeatMissedAlerted) {
+        bot._heartbeatMissedAlerted = true;
+        if (!alertsSuppressed(bot)) {
+          notifyAlert(
+            bot,
+            'missed',
+            bot.name + ' missed a heartbeat',
+            'No heartbeat received on ' + heartbeatUrlFor(bot) + ' for ' + formatDuration(Date.now() - bot.heartbeatLastAt) + '.'
+          );
+        }
+        changed = true;
+      }
+    });
+    if (changed) {
+      saveState();
+      render();
+    }
+  }
+
+  function heartbeatTagHtml(bot) {
+    if (!heartbeatUrlFor(bot)) return '';
+    if (heartbeatMissed(bot)) {
+      return '<span class="heartbeat-tag missed" title="No heartbeat received for ' +
+        esc(formatDuration(Date.now() - bot.heartbeatLastAt)) + '">Heartbeat missed</span>';
+    }
+    return '';
+  }
+
   function openSnoozeModal(bot) {
     if (!bot) return;
     var active = isSnoozed(bot);
@@ -974,7 +1080,14 @@
       alerts.push({ type: 'latency', label: 'Latency spike: ' + bot.latency + ' ms > ' + bot.latencyThresholdMs + ' ms' });
     }
     var intervalMs = (bot.intervalSec || 30) * 1000;
-    if (bot.lastOk && now - bot.lastOk > intervalMs * (bot.missedHeartbeats || 2)) {
+    if (heartbeatUrlFor(bot)) {
+      if (heartbeatMissed(bot)) {
+        alerts.push({
+          type: 'missed',
+          label: 'Missed heartbeat: ' + formatDuration(Date.now() - bot.heartbeatLastAt) + ' since the last one'
+        });
+      }
+    } else if (bot.lastOk && now - bot.lastOk > intervalMs * (bot.missedHeartbeats || 2)) {
       alerts.push({ type: 'missed', label: 'Missed heartbeats' });
     }
     return alerts;
@@ -1159,6 +1272,7 @@
               (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
               (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
               snoozeTagHtml(bot) +
+              heartbeatTagHtml(bot) +
               '<span class="badge ' + bot.status + statusAnimationClass(bot) + '">' + bot.status + '</span>' +
             '</span>' +
             '</div>' +
@@ -1434,7 +1548,11 @@
       var flagHtml = '';
       if (flagged) {
         var down = alerts[0].type === 'down';
-        var label = down ? 'Down' : (alerts[0].type === 'latency' ? 'High latency' : 'Missed heartbeats');
+        var label = down
+          ? 'Down'
+          : (alerts[0].type === 'latency'
+              ? 'High latency'
+              : (String(alerts[0].label || '').indexOf('Missed heartbeat') === 0 ? 'Missed heartbeat' : 'Missed heartbeats'));
         flagHtml = '<span class="overview-tile-flag' + (down ? ' down' : '') + statusAnimationClass(bot) + '">' + label + '</span>';
       }
       return (
@@ -1805,6 +1923,11 @@
             '<input id="f-eventsUrl" name="eventsUrl" placeholder="https://mybot.example.com/events" value="' + esc(b.eventsUrl || '') + '">' +
           '</div>' +
           '<div class="field">' +
+            '<label for="f-heartbeat-url">Heartbeat webhook URL (optional)</label>' +
+            '<input id="f-heartbeat-url" name="heartbeatUrl" placeholder="https://mybot.example.com/heartbeat" value="' + esc(b.heartbeatUrl || '') + '">' +
+            '<span class="hint">Where the bot sends its heartbeat. No heartbeat within the missed-beat window flags the bot as missed.</span>' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="f-alert-webhook">Alert webhook override (optional)</label>' +
             '<input id="f-alert-webhook" name="alertWebhook" type="url" placeholder="Uses the global webhook URL" value="' + esc(b.alertWebhookUrl || '') + '">' +
           '</div>' +
@@ -1924,6 +2047,7 @@
       var logsUrl = form.logsUrl.value.trim();
       var commandUrl = form.commandUrl.value.trim();
       var eventsUrl = form.eventsUrl.value.trim();
+      var heartbeatUrl = ((document.getElementById('f-heartbeat-url') || {}).value || '').trim();
       var alertWebhook = ((document.getElementById('f-alert-webhook') || {}).value || '').trim();
       var token = form.token.value.trim();
       var intervalSec = parseInt(form.interval.value, 10);
@@ -1975,6 +2099,7 @@
         bot.logsUrl = logsUrl;
         bot.commandUrl = commandUrl;
         bot.eventsUrl = eventsUrl;
+        bot.heartbeatUrl = heartbeatUrl;
         bot.alertWebhookUrl = alertWebhook;
         bot.intervalSec = intervalSec;
         bot.latencyThresholdMs = latencyThresholdMs;
@@ -2017,6 +2142,7 @@
           logsUrl: logsUrl,
           commandUrl: commandUrl,
           eventsUrl: eventsUrl,
+          heartbeatUrl: heartbeatUrl,
           environment: environment,
           owner: owner,
           tags: tags,
@@ -2228,6 +2354,9 @@
     copy.latencyHistory = [];
     copy.checkResults = [];
     copy.uptimeDays = [];
+    copy.heartbeatLastAt = null;
+    copy.heartbeatPayload = '';
+    copy.heartbeatHistory = [];
     state.bots.push(copy);
     saveState();
     render();
@@ -3327,7 +3456,28 @@
       replay: null
     });
     if (state.webhookEvents.length > retentionLimit('webhookEvents')) state.webhookEvents.length = retentionLimit('webhookEvents');
+    var hbUrl = heartbeatUrlFor(bot);
+    if (hbUrl && eventMatchesHeartbeat(hbUrl, ev)) {
+      receiveHeartbeat(
+        bot,
+        typeof ev.body === 'string' ? ev.body : (ev.body === undefined || ev.body === null ? '' : JSON.stringify(ev.body, null, 2)),
+        state.webhookEvents[0].time
+      );
+    }
     return true;
+  }
+
+  function eventMatchesHeartbeat(hbUrl, ev) {
+    var url = String(ev && (ev.url || ev.path) || '');
+    if (!url) return false;
+    try {
+      var hb = new URL(hbUrl, window.location.href);
+      var target = new URL(url, window.location.href);
+      if (target.pathname === hb.pathname) return true;
+    } catch (e) {
+      // Fall through to the text comparison below.
+    }
+    return url.indexOf(hbUrl) !== -1 || hbUrl.indexOf(url) !== -1 || url.toLowerCase().indexOf('heartbeat') !== -1;
   }
 
   function simulateWebhookEvent(bot) {
@@ -4088,6 +4238,53 @@
     return label + ': ' + day.pct + '% uptime (' + day.total + (day.total === 1 ? ' check' : ' checks') + ')';
   }
 
+  function renderHeartbeatPanel(bot) {
+    var url = heartbeatUrlFor(bot);
+    if (!url) {
+      return '<div class="latency-chart-wrap heartbeat-panel">' +
+        '<div class="latency-chart-head"><strong>Inbound heartbeat</strong><span>Not configured</span></div>' +
+        '<div class="latency-chart-empty">Add a heartbeat webhook URL in the bot settings to track beats sent by the bot.</div>' +
+      '</div>';
+    }
+    var missed = heartbeatMissed(bot);
+    var windowMs = heartbeatWindowMs(bot);
+    var statusText = missed
+      ? 'Missed — none for ' + formatDuration(Date.now() - bot.heartbeatLastAt)
+      : (bot.heartbeatLastAt
+          ? 'Last received ' + timeAgo(bot.heartbeatLastAt) + ' · ' + formatClock(bot.heartbeatLastAt)
+          : 'Waiting for first heartbeat');
+    var history = Array.isArray(bot.heartbeatHistory) ? bot.heartbeatHistory.slice(0, HEARTBEAT_HISTORY_LIMIT) : [];
+    var body = bot.heartbeatPayload || (history[0] ? history[0].body : '');
+    var bodyHtml;
+    if (!body) {
+      bodyHtml = '<div class="latency-chart-empty">No heartbeat payload received yet.</div>';
+    } else {
+      var shown = body.length > 4000 ? body.slice(0, 4000) + '…' : body;
+      bodyHtml =
+        '<div class="heartbeat-payload-label">Latest heartbeat payload</div>' +
+        '<pre class="heartbeat-payload">' + esc(shown) + '</pre>';
+    }
+    var historyHtml = '';
+    if (history.length > 1) {
+      historyHtml = '<div class="heartbeat-history">' + history.map(function (h) {
+        return '<span class="heartbeat-history-item" title="' + esc(formatClock(h.t)) + '">' +
+          esc(formatClock(h.t)) +
+        '</span>';
+      }).join('') + '</div>';
+    }
+    return '<div class="latency-chart-wrap heartbeat-panel' + (missed ? ' missed' : '') + '">' +
+      '<div class="latency-chart-head">' +
+        '<strong>Inbound heartbeat</strong>' +
+        '<span class="heartbeat-status' + (missed ? ' missed' : '') + '">' + esc(statusText) + '</span>' +
+      '</div>' +
+      '<div class="heartbeat-url" title="Heartbeat webhook URL">' + esc(url) + '</div>' +
+      '<div class="heartbeat-window">Expects a beat every ' + (bot.intervalSec || 30) + 's, flags after ' +
+        esc(formatDuration(windowMs)) + '</div>' +
+      bodyHtml +
+      historyHtml +
+    '</div>';
+  }
+
   function renderDetailActivityStrip(bot) {
     var items = [];
     state.events.forEach(function (ev) {
@@ -4255,6 +4452,7 @@
                 (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
                 (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
                 snoozeTagHtml(bot) +
+                heartbeatTagHtml(bot) +
                 '<span class="badge ' + bot.status + statusAnimationClass(bot) + '">' + bot.status + '</span>' +
               '</span>' +
             '</div>' +
@@ -4267,6 +4465,7 @@
             (bot.status === 'online' && bot.degraded ? '<div class="bot-error" style="color:#b45309">' + esc(bot.error || 'Degraded') + '</div>' : '') +
             renderLatencyChart(bot) +
             renderUptimeChart(bot) +
+            renderHeartbeatPanel(bot) +
             (bot.runbook
               ? '<div class="bot-runbook"><span class="bot-runbook-label">Runbook / note</span>' + esc(bot.runbook) + '</div>'
               : '') +
@@ -5050,6 +5249,14 @@
       logsUrl: bot.logsUrl || '',
       commandUrl: bot.commandUrl || '',
       eventsUrl: bot.eventsUrl || '',
+      heartbeatUrl: typeof bot.heartbeatUrl === 'string' ? bot.heartbeatUrl : '',
+      heartbeatLastAt: typeof bot.heartbeatLastAt === 'number' && bot.heartbeatLastAt > 0 ? bot.heartbeatLastAt : null,
+      heartbeatPayload: typeof bot.heartbeatPayload === 'string' ? bot.heartbeatPayload : '',
+      heartbeatHistory: Array.isArray(bot.heartbeatHistory)
+        ? bot.heartbeatHistory.filter(function (h) {
+            return h && typeof h.t === 'number' && typeof h.body === 'string';
+          }).slice(0, HEARTBEAT_HISTORY_LIMIT)
+        : [],
       environment: typeof bot.environment === 'string' ? bot.environment : '',
       tags: parseTagList(bot.tags),
       owner: typeof bot.owner === 'string' ? bot.owner : '',
@@ -6057,6 +6264,7 @@
     if (type === 'recover') return 'Recovered';
     if (type === 'latency') return 'Latency';
     if (type === 'logerror') return 'Error log';
+    if (type === 'missed') return 'Missed heartbeat';
     return 'Alert';
   }
 
@@ -7275,6 +7483,7 @@
   checkAll();
   setInterval(render, 10000);
   setInterval(escalationTick, 15000);
+  setInterval(heartbeatTick, 5000);
   if ('serviceWorker' in navigator) {
     try {
       navigator.serviceWorker.register('sw.js').catch(function () {});

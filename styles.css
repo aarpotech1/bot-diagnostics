@@ -1265,6 +1265,88 @@ body.detail-open {
   white-space: nowrap;
 }
 
+.heartbeat-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  background: var(--unknown-soft);
+  color: var(--muted);
+}
+
+.heartbeat-tag.missed {
+  background: var(--offline-soft);
+  color: var(--offline);
+}
+
+.heartbeat-panel {
+  border: 1px solid var(--border);
+}
+
+.heartbeat-panel.missed {
+  border-color: var(--offline);
+}
+
+.heartbeat-status.missed {
+  color: var(--offline);
+  font-weight: 700;
+}
+
+.heartbeat-url {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+  margin-bottom: 2px;
+}
+
+.heartbeat-window {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.heartbeat-payload-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.heartbeat-payload {
+  margin: 0 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.heartbeat-history {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.heartbeat-history-item {
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 :root[data-theme="dark"] .snooze-tag { color: #a5b4fc; }
 
 .bot-top-right {
