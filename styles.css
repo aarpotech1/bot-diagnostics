@@ -2760,6 +2760,40 @@ body.wall-open {
   font-size: 12px;
 }
 
+.alert-sound-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.alert-sound-row label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 78px;
+}
+
+.alert-sound-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.alert-sound-row input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.alert-sound-volume-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 40px;
+  text-align: right;
+}
+
 .bulk-feedback {
   font-size: 11px;
   font-weight: 600;

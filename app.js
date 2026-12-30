@@ -61,6 +61,9 @@
     badgeCopyLink: document.getElementById('badge-copy-link'),
     badgeFeedback: document.getElementById('badge-feedback'),
     themeSelect: document.getElementById('theme-select'),
+    alertSoundToggle: document.getElementById('alert-sound-toggle'),
+    alertSoundVolume: document.getElementById('alert-sound-volume'),
+    alertSoundVolumeLabel: document.getElementById('alert-sound-volume-label'),
     retentionRows: document.getElementById('retention-rows'),
     retentionFeedback: document.getElementById('retention-feedback'),
     passcodeSettings: document.getElementById('passcode-settings'),
@@ -204,6 +207,8 @@
       webhookTemplates: [],
       logFilters: [],
       theme: 'system',
+      alertSound: false,
+      alertSoundVolume: 0.6,
       passcodeHash: '',
       overviewSort: 'default',
       prettyJson: false,
@@ -267,6 +272,8 @@
       });
       if (!parsed.collapsedPanels || typeof parsed.collapsedPanels !== 'object') parsed.collapsedPanels = {};
       if (typeof parsed.undoDelaySec !== 'number' || parsed.undoDelaySec < 1) parsed.undoDelaySec = 8;
+      if (typeof parsed.alertSound !== 'boolean') parsed.alertSound = false;
+      if (typeof parsed.alertSoundVolume !== 'number' || !(parsed.alertSoundVolume >= 0 && parsed.alertSoundVolume <= 1)) parsed.alertSoundVolume = 0.6;
       if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
       parsed.logFilters = parsed.logFilters.filter(function (f) {
         return f && typeof f.name === 'string';
@@ -4402,6 +4409,46 @@
     renderToasts();
   }
 
+  var alertAudioCtx = null;
+
+  function alertToneSpec(type) {
+    if (type === 'recover') return { freq: 660, second: 880, duration: 0.18, gap: 0.14 };
+    return { freq: 440, second: 330, duration: 0.22, gap: 0.18 };
+  }
+
+  function playAlertSound(type) {
+    if (!state.alertSound) return;
+    if (document.visibilityState === 'hidden') return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    var volume = typeof state.alertSoundVolume === 'number' ? state.alertSoundVolume : 0.6;
+    if (!(volume > 0)) return;
+    try {
+      if (!alertAudioCtx) alertAudioCtx = new Ctx();
+      if (alertAudioCtx.state === 'suspended' && typeof alertAudioCtx.resume === 'function') {
+        alertAudioCtx.resume();
+      }
+      var spec = alertToneSpec(type);
+      var start = alertAudioCtx.currentTime;
+      [spec.freq, spec.second].forEach(function (freq, index) {
+        var at = start + index * (spec.duration + spec.gap);
+        var osc = alertAudioCtx.createOscillator();
+        var gain = alertAudioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, at);
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume * 0.35), at + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + spec.duration);
+        osc.connect(gain);
+        gain.connect(alertAudioCtx.destination);
+        osc.start(at);
+        osc.stop(at + spec.duration + 0.02);
+      });
+    } catch (e) {
+      // Sound is best-effort; alerts still show on screen.
+    }
+  }
+
   function notifyAlert(bot, type, title, message) {
     var toast = { id: uid(), type: type, title: title, message: message, botId: bot.id, time: Date.now() };
     if (!Array.isArray(state.alertHistory)) state.alertHistory = [];
@@ -4430,6 +4477,7 @@
       }
     }
     forwardAlert(bot, type, title, message);
+    if (type === 'down' || type === 'recover') playAlertSound(type);
   }
 
   /* Alert webhook forwarding */
@@ -5119,6 +5167,8 @@
           })
         : [],
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
+      alertSound: data.alertSound === true,
+      alertSoundVolume: typeof data.alertSoundVolume === 'number' && data.alertSoundVolume >= 0 && data.alertSoundVolume <= 1 ? data.alertSoundVolume : 0.6,
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
       overviewSort: ['default', 'name', 'status', 'latency', 'environment'].indexOf(data.overviewSort) !== -1 ? data.overviewSort : 'default',
       prettyJson: data.prettyJson === true,
@@ -5304,6 +5354,8 @@
       version: 1,
       exportedAt: new Date().toISOString(),
       theme: state.theme,
+      alertSound: state.alertSound,
+      alertSoundVolume: state.alertSoundVolume,
       undoDelaySec: state.undoDelaySec,
       retention: state.retention,
       collapsedPanels: state.collapsedPanels,
@@ -5337,6 +5389,14 @@
     if (data.theme === 'system' || data.theme === 'light' || data.theme === 'dark') {
       state.theme = data.theme;
       applied.push('theme');
+    }
+    if (typeof data.alertSound === 'boolean') {
+      state.alertSound = data.alertSound;
+      applied.push('alert sound');
+    }
+    if (typeof data.alertSoundVolume === 'number' && data.alertSoundVolume >= 0 && data.alertSoundVolume <= 1) {
+      state.alertSoundVolume = data.alertSoundVolume;
+      applied.push('alert volume');
     }
     if (typeof data.undoDelaySec === 'number' && data.undoDelaySec >= 1) {
       state.undoDelaySec = data.undoDelaySec;
@@ -7116,6 +7176,38 @@
     });
   }
 
+  function initAlertSound() {
+    if (!els.alertSoundToggle && !els.alertSoundVolume) return;
+    function syncSoundControls() {
+      if (els.alertSoundToggle) els.alertSoundToggle.checked = !!state.alertSound;
+      var pct = Math.round((typeof state.alertSoundVolume === 'number' ? state.alertSoundVolume : 0.6) * 100);
+      if (els.alertSoundVolume) {
+        els.alertSoundVolume.value = String(pct);
+        els.alertSoundVolume.disabled = !state.alertSound;
+      }
+      if (els.alertSoundVolumeLabel) els.alertSoundVolumeLabel.textContent = pct + '%';
+    }
+    syncSoundControls();
+    if (els.alertSoundToggle) {
+      els.alertSoundToggle.addEventListener('change', function () {
+        state.alertSound = els.alertSoundToggle.checked;
+        saveState();
+        syncSoundControls();
+      });
+    }
+    if (els.alertSoundVolume) {
+      els.alertSoundVolume.addEventListener('input', function () {
+        var pct = parseInt(els.alertSoundVolume.value, 10);
+        if (isNaN(pct)) pct = 60;
+        if (pct < 0) pct = 0;
+        if (pct > 100) pct = 100;
+        state.alertSoundVolume = pct / 100;
+        saveState();
+        syncSoundControls();
+      });
+    }
+  }
+
   function initBotSearch() {
     if (!els.botSearch) return;
     els.botSearch.addEventListener('input', function () {
@@ -7164,6 +7256,7 @@
   initWall();
   initBadge();
   initTheme();
+  initAlertSound();
   initRetention();
   initPasscode();
   initSearch();

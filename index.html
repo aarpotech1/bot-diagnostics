@@ -351,6 +351,16 @@
         </select>
       </div>
       <p class="hint">Choose how the dashboard looks. The setting is saved on this device.</p>
+      <div class="alert-sound-row">
+        <label for="alert-sound-toggle">Alert sound</label>
+        <input type="checkbox" id="alert-sound-toggle">
+      </div>
+      <div class="alert-sound-row">
+        <label for="alert-sound-volume">Volume</label>
+        <input type="range" id="alert-sound-volume" min="0" max="100" step="5" value="60" aria-label="Alert sound volume">
+        <span id="alert-sound-volume-label" class="alert-sound-volume-label">60%</span>
+      </div>
+      <p class="hint">Plays a short tone when a bot goes down or recovers. Off by default, and silent while the page is hidden.</p>
     </section>
 
     <section class="panel">
