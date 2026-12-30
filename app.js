@@ -19,6 +19,8 @@
     logSearch: document.getElementById('log-search'),
     logConsole: document.getElementById('log-console'),
     btnExportLogs: document.getElementById('btn-export-logs'),
+    logSaveFilter: document.getElementById('log-save-filter'),
+    logFilters: document.getElementById('log-filters'),
     cmdBot: document.getElementById('cmd-bot'),
     cmdForm: document.getElementById('cmd-form'),
     cmdInput: document.getElementById('cmd-input'),
@@ -156,6 +158,7 @@
       digestFrequency: 'daily',
       digestLastSent: 0,
       webhookQueue: [],
+      logFilters: [],
       theme: 'system',
       retention: { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 },
       autoCheck: true
@@ -194,6 +197,17 @@
         return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
       }).slice(0, 20);
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
+      if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
+      parsed.logFilters = parsed.logFilters.filter(function (f) {
+        return f && typeof f.name === 'string';
+      }).map(function (f) {
+        return {
+          id: f.id || uid(),
+          name: f.name,
+          level: f.level === 'info' || f.level === 'warn' || f.level === 'error' ? f.level : 'all',
+          query: typeof f.query === 'string' ? f.query : ''
+        };
+      });
       if (!parsed.retention || typeof parsed.retention !== 'object') parsed.retention = {};
       var retentionDefaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
       Object.keys(retentionDefaults).forEach(function (key) {
@@ -909,6 +923,7 @@
     renderBadge();
     renderForwardOverrides();
     renderRetentionCounts();
+    renderLogFilters();
   }
 
   function openModal(bot) {
@@ -1327,6 +1342,25 @@
       if (jsonBot) copyBotJson(jsonBot, target);
       return;
     }
+    if (action === 'apply-log-filter' && id) {
+      for (var lf = 0; lf < state.logFilters.length; lf++) {
+        if (state.logFilters[lf].id === id) {
+          var saved = state.logFilters[lf];
+          logView.level = saved.level === 'info' || saved.level === 'warn' || saved.level === 'error' ? saved.level : 'all';
+          logView.query = saved.query || '';
+          if (els.logSearch) els.logSearch.value = logView.query;
+          renderLogConsole();
+          break;
+        }
+      }
+      return;
+    }
+    if (action === 'delete-log-filter' && id) {
+      state.logFilters = state.logFilters.filter(function (f) { return f.id !== id; });
+      saveState();
+      renderLogFilters();
+      return;
+    }
     if (action === 'dismiss-toast' && id) {
       dismissToast(id);
       return;
@@ -1690,7 +1724,67 @@
     }
   }
 
+  function renderLogFilters() {
+    if (!els.logFilters) return;
+    if (!state.logFilters.length) {
+      els.logFilters.innerHTML = '<span class="cmd-presets-empty">No saved filters yet. Pick a level or search text and tap Save current filter.</span>';
+      return;
+    }
+    els.logFilters.innerHTML = state.logFilters.map(function (filter) {
+      var summary = filter.level === 'all' ? 'all levels' : filter.level + ' level';
+      if (filter.query) summary += ' + "' + filter.query + '"';
+      return (
+        '<span class="preset-chip">' +
+          '<button type="button" class="preset-run" data-action="apply-log-filter" data-id="' + esc(filter.id) + '" title="' + esc(summary) + '">' + esc(filter.name) + '</button>' +
+          '<button type="button" class="preset-remove" data-action="delete-log-filter" data-id="' + esc(filter.id) + '" aria-label="Remove saved filter">×</button>' +
+        '</span>'
+      );
+    }).join('');
+  }
+
+  function openLogFilterModal() {
+    var level = logView.level;
+    var query = logView.query;
+    var summary = (level === 'all' ? 'All levels' : level + ' only') + (query ? ' · search "' + query + '"' : ' · no search text');
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="log-filter-form">' +
+          '<h3>Save log filter</h3>' +
+          '<p class="hint">Current filter: ' + esc(summary) + '</p>' +
+          '<div class="field">' +
+            '<label for="f-logfilter-name">Name</label>' +
+            '<input id="f-logfilter-name" name="filterName" placeholder="Errors only" required>' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Save filter</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('log-filter-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var nameEl = document.getElementById('f-logfilter-name');
+      var name = nameEl ? nameEl.value.trim() : '';
+      if (!name) return;
+      state.logFilters.push({
+        id: uid(),
+        name: name,
+        level: logView.level,
+        query: logView.query
+      });
+      saveState();
+      closeModal();
+      renderLogFilters();
+    });
+    var nameInput = document.getElementById('f-logfilter-name');
+    if (nameInput) nameInput.focus();
+  }
+
   function initLogs() {
+    if (els.logSaveFilter) {
+      els.logSaveFilter.addEventListener('click', openLogFilterModal);
+    }
     if (els.btnExportLogs) {
       els.btnExportLogs.addEventListener('click', exportLogsTxt);
     }
@@ -3429,6 +3523,18 @@
             return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
           }).slice(0, 20)
         : [],
+      logFilters: Array.isArray(data.logFilters)
+        ? data.logFilters.filter(function (f) {
+            return f && typeof f.name === 'string';
+          }).map(function (f) {
+            return {
+              id: f.id || uid(),
+              name: f.name,
+              level: f.level === 'info' || f.level === 'warn' || f.level === 'error' ? f.level : 'all',
+              query: typeof f.query === 'string' ? f.query : ''
+            };
+          })
+        : [],
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
       retention: (function () {
         var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
@@ -3467,6 +3573,7 @@
       digestFrequency: state.digestFrequency,
       digestLastSent: state.digestLastSent,
       webhookQueue: state.webhookQueue,
+      logFilters: state.logFilters,
       theme: state.theme,
       retention: state.retention,
       autoCheck: state.autoCheck
