@@ -2351,6 +2351,48 @@ body.wall-open {
   margin-top: auto;
 }
 
+.digest-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.digest-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.digest-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+#digest-frequency {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.digest-send {
+  flex: none;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  margin-left: auto;
+}
+
+.digest-send:disabled {
+  opacity: 0.5;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

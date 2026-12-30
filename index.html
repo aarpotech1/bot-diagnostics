@@ -179,6 +179,25 @@
 
     <section class="panel">
       <div class="panel-head">
+        <h2>Summary digest</h2>
+      </div>
+      <p class="hint">Send a periodic fleet summary to the alert webhook URL with bot health, open alerts, and recent incidents.</p>
+      <div class="digest-row">
+        <label class="digest-toggle">
+          <input type="checkbox" id="digest-enabled">
+          <span>Enable digest</span>
+        </label>
+        <select id="digest-frequency" aria-label="Digest frequency">
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+        </select>
+        <button class="secondary digest-send" id="digest-send" type="button">Send now</button>
+      </div>
+      <div id="digest-status" class="forward-status" role="status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <h2>Backup &amp; restore</h2>
       </div>
       <p class="hint">Export your bots, thresholds, and history to a JSON file, or import one to restore your setup on this or another device.</p>

@@ -59,7 +59,11 @@
     forwardUrl: document.getElementById('forward-url'),
     forwardSave: document.getElementById('forward-save'),
     forwardTest: document.getElementById('forward-test'),
-    forwardStatus: document.getElementById('forward-status')
+    forwardStatus: document.getElementById('forward-status'),
+    digestEnabled: document.getElementById('digest-enabled'),
+    digestFrequency: document.getElementById('digest-frequency'),
+    digestSend: document.getElementById('digest-send'),
+    digestStatus: document.getElementById('digest-status')
   };
 
   var state = loadState();
@@ -122,6 +126,9 @@
       ],
       alertWebhookUrl: '',
       alertHistory: [],
+      digestEnabled: false,
+      digestFrequency: 'daily',
+      digestLastSent: 0,
       autoCheck: true
     };
   }
@@ -150,6 +157,9 @@
       parsed.alertHistory = parsed.alertHistory.filter(function (entry) {
         return entry && typeof entry.title === 'string' && typeof entry.type === 'string';
       }).slice(0, 100);
+      if (typeof parsed.digestEnabled !== 'boolean') parsed.digestEnabled = false;
+      if (parsed.digestFrequency !== 'daily' && parsed.digestFrequency !== 'weekly') parsed.digestFrequency = 'daily';
+      if (typeof parsed.digestLastSent !== 'number') parsed.digestLastSent = 0;
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -2663,6 +2673,151 @@
     renderForwardStatus();
   }
 
+  /* Scheduled summary digest */
+  var digestView = { lastStatus: null, sending: false };
+
+  function buildDigestSummary() {
+    var now = Date.now();
+    var online = 0;
+    var offline = 0;
+    var unknown = 0;
+    var alertItems = [];
+    var botLines = state.bots.map(function (bot) {
+      if (bot.status === 'online') online++;
+      else if (bot.status === 'offline') offline++;
+      else unknown++;
+      botAlerts(bot).forEach(function (alert) {
+        alertItems.push(bot.name + ': ' + alert.label);
+      });
+      var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+      return '- ' + bot.name + ' (' + bot.status + ', ' + latency + ')';
+    });
+    var incidentLines = state.incidents.slice(0, 5).map(function (inc) {
+      var ongoing = inc.endedAt === null;
+      var duration = ongoing
+        ? formatDuration(now - inc.startedAt)
+        : formatDuration(inc.endedAt - inc.startedAt);
+      var tail = inc.resolution || inc.note || '';
+      return '- [' + incidentSeverity(inc) + '] ' + inc.botName +
+        (ongoing ? ' down for ' + duration : ' recovered after ' + duration) +
+        (tail ? ' — ' + tail : '');
+    });
+    var lines = [];
+    lines.push('Fleet summary: ' + online + ' online, ' + offline + ' offline' + (unknown ? ', ' + unknown + ' unknown' : ''));
+    lines.push('');
+    lines.push('Bots:');
+    lines.push(botLines.length ? botLines.join('\n') : '- No bots configured');
+    lines.push('');
+    lines.push('Open alerts (' + alertItems.length + '):');
+    lines.push(alertItems.length ? alertItems.map(function (a) { return '- ' + a; }).join('\n') : '- None');
+    lines.push('');
+    lines.push('Recent incidents (' + Math.min(state.incidents.length, 5) + ' of ' + state.incidents.length + '):');
+    lines.push(incidentLines.length ? incidentLines.join('\n') : '- None');
+    return lines.join('\n');
+  }
+
+  function updateDigestControls() {
+    if (!els.digestEnabled) return;
+    els.digestEnabled.checked = !!state.digestEnabled;
+    els.digestFrequency.value = state.digestFrequency === 'weekly' ? 'weekly' : 'daily';
+    els.digestSend.disabled = digestView.sending;
+    els.digestSend.textContent = digestView.sending ? 'Sending…' : 'Send now';
+  }
+
+  function renderDigestStatus() {
+    if (!els.digestStatus) return;
+    if (digestView.lastStatus) {
+      var status = digestView.lastStatus;
+      els.digestStatus.textContent = 'Last digest at ' + formatClock(status.time) + ': ' + status.text;
+      els.digestStatus.className = 'forward-status ' + (status.ok ? 'ok' : 'fail');
+      return;
+    }
+    var info;
+    if (!state.digestEnabled) {
+      info = 'Digest is off.';
+    } else {
+      info = 'Scheduled ' + state.digestFrequency + '. Last sent: ' +
+        (state.digestLastSent ? timeAgo(state.digestLastSent) : 'never') + '.';
+    }
+    els.digestStatus.textContent = info;
+    els.digestStatus.className = 'forward-status info';
+  }
+
+  async function sendDigest() {
+    if (digestView.sending) return;
+    var url = state.alertWebhookUrl;
+    if (!url) {
+      digestView.lastStatus = { ok: false, text: 'Set a webhook URL in Alert forwarding first.', time: Date.now() };
+      renderDigestStatus();
+      return;
+    }
+    digestView.sending = true;
+    updateDigestControls();
+    var summary = buildDigestSummary();
+    var frequency = state.digestFrequency === 'weekly' ? 'weekly' : 'daily';
+    var title = 'Fleet ' + frequency + ' digest';
+    var status = await postAlertWebhook(url, {
+      title: title,
+      message: summary,
+      text: title + '\n' + summary,
+      content: title + '\n' + summary,
+      type: 'digest',
+      frequency: frequency,
+      bot: null,
+      time: new Date().toISOString()
+    });
+    digestView.lastStatus = status;
+    if (status.ok) {
+      state.digestLastSent = Date.now();
+      saveState();
+    }
+    renderDigestStatus();
+    digestView.sending = false;
+    updateDigestControls();
+  }
+
+  function digestTick() {
+    if (document.visibilityState !== 'visible') return;
+    if (!state.digestEnabled || !state.alertWebhookUrl) return;
+    if (!state.digestLastSent) {
+      state.digestLastSent = Date.now();
+      saveState();
+      renderDigestStatus();
+      return;
+    }
+    var interval = (state.digestFrequency === 'weekly' ? 7 : 1) * 24 * 60 * 60 * 1000;
+    if (Date.now() - state.digestLastSent >= interval) {
+      sendDigest();
+    }
+  }
+
+  function initDigest() {
+    if (!els.digestEnabled) return;
+    if (state.digestEnabled && !state.digestLastSent) {
+      state.digestLastSent = Date.now();
+      saveState();
+    }
+    els.digestEnabled.addEventListener('change', function () {
+      state.digestEnabled = els.digestEnabled.checked;
+      if (state.digestEnabled && !state.digestLastSent) state.digestLastSent = Date.now();
+      digestView.lastStatus = null;
+      saveState();
+      updateDigestControls();
+      renderDigestStatus();
+    });
+    els.digestFrequency.addEventListener('change', function () {
+      state.digestFrequency = els.digestFrequency.value === 'weekly' ? 'weekly' : 'daily';
+      saveState();
+      renderDigestStatus();
+    });
+    els.digestSend.addEventListener('click', function () {
+      sendDigest();
+    });
+    updateDigestControls();
+    renderDigestStatus();
+    setInterval(digestTick, 60000);
+  }
+
   var LOG_ALERT_COOLDOWN = 15000;
 
   function checkLogErrorAlerts(bot, entries) {
@@ -2785,6 +2940,9 @@
             return entry && typeof entry.title === 'string' && typeof entry.type === 'string';
           }).slice(0, 100)
         : [],
+      digestEnabled: data.digestEnabled === true,
+      digestFrequency: data.digestFrequency === 'weekly' ? 'weekly' : 'daily',
+      digestLastSent: typeof data.digestLastSent === 'number' ? data.digestLastSent : 0,
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -2808,6 +2966,9 @@
       presets: state.presets,
       alertWebhookUrl: state.alertWebhookUrl,
       alertHistory: state.alertHistory,
+      digestEnabled: state.digestEnabled,
+      digestFrequency: state.digestFrequency,
+      digestLastSent: state.digestLastSent,
       autoCheck: state.autoCheck
     };
     try {
@@ -2875,6 +3036,9 @@
       forwardView.lastStatus = null;
       renderForwardStatus();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
+      digestView.lastStatus = null;
+      updateDigestControls();
+      renderDigestStatus();
       selectedBots = {};
       botSearchQuery = '';
       if (els.botSearch) els.botSearch.value = '';
@@ -3270,6 +3434,7 @@
   initDetail();
   initNotifications();
   initForward();
+  initDigest();
   initBackup();
   initReport();
   initOverview();
