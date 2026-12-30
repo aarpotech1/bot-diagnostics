@@ -832,6 +832,32 @@
     if (els.bulkBudget) els.bulkBudget.disabled = selectedCount === 0;
   }
 
+  var previousStatuses = {};
+  var statusChangeUntil = {};
+
+  function statusAnimationClass(bot) {
+    if (!bot) return '';
+    var until = statusChangeUntil[bot.id];
+    return until && until > Date.now() ? ' status-changed' : '';
+  }
+
+  function trackStatusChanges() {
+    var now = Date.now();
+    state.bots.forEach(function (bot) {
+      var prev = previousStatuses[bot.id];
+      if (prev !== undefined && bot.status !== 'unknown' && prev !== bot.status) {
+        statusChangeUntil[bot.id] = now + 1800;
+      }
+      previousStatuses[bot.id] = bot.status;
+    });
+    Object.keys(previousStatuses).forEach(function (id) {
+      if (!findBot(id)) {
+        delete previousStatuses[id];
+        delete statusChangeUntil[id];
+      }
+    });
+  }
+
   function renderCheckStrip(bot) {
     var results = Array.isArray(bot.checkResults) ? bot.checkResults.slice(-20) : [];
     if (!results.length) {
@@ -893,7 +919,7 @@
       var alertLine = '';
       if (flagged) {
         alertLine = '<div class="alert-badges">' + alerts.map(function (alert) {
-          return '<span class="alert-badge ' + alert.type + '">' + esc(alert.label) + '</span>';
+          return '<span class="alert-badge ' + alert.type + statusAnimationClass(bot) + '">' + esc(alert.label) + '</span>';
         }).join('') + '</div>';
       }
       return (
@@ -904,7 +930,7 @@
             '</label>' +
             '<div class="bot-top" data-action="open-detail" data-id="' + bot.id + '">' +
               '<div class="bot-id">' +
-              '<span class="dot ' + bot.status + '"></span>' +
+              '<span class="dot ' + bot.status + statusAnimationClass(bot) + '"></span>' +
               '<div>' +
                 '<div class="bot-name">' + esc(bot.name) + '</div>' +
                 '<div class="bot-endpoint">' + endpointLabel + '</div>' +
@@ -915,7 +941,7 @@
               (isMaintenanceActive(bot) ? '<span class="maint-tag">Maintenance</span>' : '') +
               (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
               (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
-              '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+              '<span class="badge ' + bot.status + statusAnimationClass(bot) + '">' + bot.status + '</span>' +
             '</span>' +
             '</div>' +
           '</div>' +
@@ -1190,12 +1216,12 @@
       if (flagged) {
         var down = alerts[0].type === 'down';
         var label = down ? 'Down' : (alerts[0].type === 'latency' ? 'High latency' : 'Missed heartbeats');
-        flagHtml = '<span class="overview-tile-flag' + (down ? ' down' : '') + '">' + label + '</span>';
+        flagHtml = '<span class="overview-tile-flag' + (down ? ' down' : '') + statusAnimationClass(bot) + '">' + label + '</span>';
       }
       return (
         '<button class="overview-tile' + (flagged ? ' flagged' : '') + '" data-action="open-detail" data-id="' + bot.id + '">' +
           '<span class="overview-tile-top">' +
-            '<span class="dot ' + bot.status + '"></span>' +
+            '<span class="dot ' + bot.status + statusAnimationClass(bot) + '"></span>' +
             '<span class="overview-tile-name">' + esc(bot.name) + '</span>' +
           '</span>' +
           '<span class="overview-tile-latency">' + latency + '</span>' +
@@ -1459,6 +1485,7 @@
   }
 
   function render() {
+    trackStatusChanges();
     renderOverview();
     renderStats();
     renderBots();
@@ -3578,7 +3605,8 @@
     logKeys: {},
     logHint: '',
     logFetching: false,
-    logLastFetch: 0
+    logLastFetch: 0,
+    lastBotId: null
   };
 
   function addDetailLogs(list) {
@@ -3763,6 +3791,10 @@
       document.body.classList.remove('detail-open');
       return;
     }
+    if (detailView.lastBotId !== bot.id) {
+      detailView.lastBotId = bot.id;
+      statusChangeUntil[bot.id] = 0;
+    }
 
     var prevConsole = document.getElementById('detail-log-console');
     var nearBottom = true;
@@ -3774,7 +3806,7 @@
     var alertHtml = '';
     if (alerts.length) {
       alertHtml = '<div class="alert-badges">' + alerts.map(function (alert) {
-        return '<span class="alert-badge ' + alert.type + '">' + esc(alert.label) + '</span>';
+        return '<span class="alert-badge ' + alert.type + statusAnimationClass(bot) + '">' + esc(alert.label) + '</span>';
       }).join('') + '</div>';
     }
     var endpointLabel = bot.simulated ? 'Simulated bot' : esc(buildCheckUrl(bot));
@@ -3857,7 +3889,7 @@
           '<section class="panel detail-summary">' +
             '<div class="bot-top">' +
               '<div class="bot-id">' +
-                '<span class="dot ' + bot.status + '"></span>' +
+                '<span class="dot ' + bot.status + statusAnimationClass(bot) + '"></span>' +
                 '<div>' +
                   '<div class="bot-name">' + esc(bot.name) + '</div>' +
                   '<div class="bot-endpoint">' + endpointLabel + '</div>' +
@@ -3868,7 +3900,7 @@
                 (isMaintenanceActive(bot) ? '<span class="maint-tag">Maintenance</span>' : '') +
                 (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
                 (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
-                '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+                '<span class="badge ' + bot.status + statusAnimationClass(bot) + '">' + bot.status + '</span>' +
               '</span>' +
             '</div>' +
             '<div class="metrics">' +

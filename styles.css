@@ -3493,6 +3493,35 @@ h.sr-only {
 
 .fleet-banner-item.zero { opacity: 0.45; }
 
+@keyframes status-pulse {
+  0% { box-shadow: 0 0 0 0 currentColor; transform: scale(1); }
+  40% { transform: scale(1.35); }
+  100% { box-shadow: 0 0 0 12px transparent; transform: scale(1); }
+}
+
+.dot.status-changed {
+  animation: status-pulse 0.9s ease-out 2;
+}
+
+.dot.online { color: var(--online); }
+.dot.offline { color: var(--offline); }
+
+.badge.status-changed,
+.overview-tile-flag.status-changed,
+.alert-badge.status-changed {
+  animation: status-pulse 0.9s ease-out 2;
+  color: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot.status-changed,
+  .badge.status-changed,
+  .overview-tile-flag.status-changed,
+  .alert-badge.status-changed {
+    animation: none;
+  }
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
