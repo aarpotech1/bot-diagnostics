@@ -40,7 +40,8 @@
     fileImport: document.getElementById('file-import'),
     backupFeedback: document.getElementById('backup-feedback'),
     reportRoot: document.getElementById('report-root'),
-    btnReport: document.getElementById('btn-report')
+    btnReport: document.getElementById('btn-report'),
+    envFilter: document.getElementById('env-filter')
   };
 
   var state = loadState();
@@ -50,7 +51,7 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
-  function makeDemoBot(name, endpoint, reliability) {
+  function makeDemoBot(name, endpoint, reliability, environment) {
     return {
       id: uid(),
       name: name,
@@ -58,6 +59,7 @@
       logsUrl: '',
       commandUrl: '',
       eventsUrl: '',
+      environment: environment || '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -83,9 +85,9 @@
   function defaultState() {
     return {
       bots: [
-        makeDemoBot('Support Bot', 'demo://support', 0.92),
-        makeDemoBot('Deploy Bot', 'demo://deploy', 0.8),
-        makeDemoBot('Alerts Bot', 'demo://alerts', 0.65)
+        makeDemoBot('Support Bot', 'demo://support', 0.92, 'production'),
+        makeDemoBot('Deploy Bot', 'demo://deploy', 0.8, 'staging'),
+        makeDemoBot('Alerts Bot', 'demo://alerts', 0.65, 'dev')
       ],
       events: [],
       tests: [],
@@ -117,6 +119,7 @@
         if (bot.checkMethod !== 'GET' && bot.checkMethod !== 'HEAD' && bot.checkMethod !== 'POST') bot.checkMethod = 'GET';
         if (typeof bot.checkHeaders !== 'string') bot.checkHeaders = '';
         if (typeof bot.expectedStatus !== 'number' || bot.expectedStatus < 100 || bot.expectedStatus > 599) bot.expectedStatus = 200;
+        if (typeof bot.environment !== 'string') bot.environment = '';
       });
       return parsed;
     } catch (e) {
@@ -433,6 +436,7 @@
               '</div>' +
             '</div>' +
             '<span class="bot-top-right">' +
+              (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
               (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
               '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
             '</span>' +
@@ -496,12 +500,29 @@
     }).join('');
   }
 
+  var overviewFilter = 'all';
+
   function renderOverview() {
+    var envs = [];
+    state.bots.forEach(function (bot) {
+      var env = (bot.environment || '').trim();
+      if (env && envs.indexOf(env) === -1) envs.push(env);
+    });
+    if (overviewFilter !== 'all' && envs.indexOf(overviewFilter) === -1) overviewFilter = 'all';
+    if (els.envFilter) {
+      els.envFilter.innerHTML = '<option value="all">All environments</option>' + envs.map(function (env) {
+        return '<option value="' + esc(env) + '">' + esc(env) + '</option>';
+      }).join('');
+      els.envFilter.value = overviewFilter;
+    }
     if (!state.bots.length) {
       els.overview.innerHTML = '<div class="empty">No bots yet. Add a bot to see fleet health here.</div>';
       return;
     }
-    var tiles = state.bots.map(function (bot) {
+    var visibleBots = overviewFilter === 'all' ? state.bots : state.bots.filter(function (bot) {
+      return (bot.environment || '').trim() === overviewFilter;
+    });
+    var tiles = visibleBots.map(function (bot) {
       var alerts = botAlerts(bot);
       var flagged = alerts.length > 0;
       var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
@@ -524,7 +545,7 @@
     }).join('');
 
     var alertItems = [];
-    state.bots.forEach(function (bot) {
+    visibleBots.forEach(function (bot) {
       botAlerts(bot).forEach(function (alert) {
         alertItems.push({ bot: bot, alert: alert });
       });
@@ -546,7 +567,12 @@
         '</div></div>';
     }
 
-    var openIncidents = state.incidents.filter(function (inc) { return inc.endedAt === null; });
+    var openIncidents = state.incidents.filter(function (inc) {
+      if (inc.endedAt !== null) return false;
+      if (overviewFilter === 'all') return true;
+      var bot = findBot(inc.botId);
+      return !!bot && (bot.environment || '').trim() === overviewFilter;
+    });
     var incidentHtml = '<div class="overview-section">' +
       '<div class="overview-section-title">Open incidents (' + openIncidents.length + ')</div>' +
       '<div class="overview-alert-list">' +
@@ -562,7 +588,21 @@
         : '<div class="overview-alert-item"><span class="overview-alert-text">No open incidents</span></div>') +
       '</div></div>';
 
-    els.overview.innerHTML = '<div class="overview-grid">' + tiles + '</div>' + alertHtml + incidentHtml;
+    els.overview.innerHTML =
+      '<div class="overview-grid">' +
+        (tiles || '<div class="empty">No bots' + (overviewFilter !== 'all' ? ' in ' + esc(overviewFilter) : '') + '.</div>') +
+      '</div>' +
+      alertHtml +
+      incidentHtml;
+  }
+
+  function initOverview() {
+    if (els.envFilter) {
+      els.envFilter.addEventListener('change', function () {
+        overviewFilter = els.envFilter.value || 'all';
+        renderOverview();
+      });
+    }
   }
 
   function render() {
@@ -603,6 +643,15 @@
           '<div class="field">' +
             '<label for="f-name">Name</label>' +
             '<input id="f-name" name="name" placeholder="Support Bot" value="' + esc(b.name) + '" required>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-environment">Environment (optional)</label>' +
+            '<input id="f-environment" name="environment" list="env-suggestions" placeholder="production, staging, dev" value="' + esc(b.environment || '') + '">' +
+            '<datalist id="env-suggestions">' +
+              '<option value="production"></option>' +
+              '<option value="staging"></option>' +
+              '<option value="dev"></option>' +
+            '</datalist>' +
           '</div>' +
           '<div class="field">' +
             '<label for="f-endpoint">Health endpoint URL</label>' +
@@ -684,6 +733,7 @@
       var expectedStatus = parseInt((document.getElementById('f-expected') || {}).value, 10);
       if (!(expectedStatus >= 100 && expectedStatus <= 599)) expectedStatus = 200;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
+      var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       if (!(intervalSec >= 5)) intervalSec = 30;
       if (!(latencyThresholdMs >= 1)) latencyThresholdMs = 300;
       if (!(missedHeartbeats >= 1)) missedHeartbeats = 2;
@@ -701,6 +751,7 @@
         bot.checkMethod = checkMethod;
         bot.checkHeaders = checkHeaders;
         bot.expectedStatus = expectedStatus;
+        bot.environment = environment;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -718,6 +769,7 @@
           logsUrl: logsUrl,
           commandUrl: commandUrl,
           eventsUrl: eventsUrl,
+          environment: environment,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -1965,6 +2017,7 @@
                 '</div>' +
               '</div>' +
               '<span class="bot-top-right">' +
+                (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
                 (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
                 '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
               '</span>' +
@@ -2132,6 +2185,7 @@
       logsUrl: bot.logsUrl || '',
       commandUrl: bot.commandUrl || '',
       eventsUrl: bot.eventsUrl || '',
+      environment: typeof bot.environment === 'string' ? bot.environment : '',
       token: bot.token || '',
       simulated: !!bot.simulated,
       reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
@@ -2408,6 +2462,7 @@
   initNotifications();
   initBackup();
   initReport();
+  initOverview();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();

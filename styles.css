@@ -1723,6 +1723,39 @@ body.report-open {
   font-size: 12px;
 }
 
+.overview-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#env-filter {
+  max-width: 140px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.env-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(99, 102, 241, 0.16);
+  color: #4f46e5;
+  white-space: nowrap;
+}
+
+@media (prefers-color-scheme: dark) {
+  .env-tag { color: #a5b4fc; }
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
