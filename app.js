@@ -48,6 +48,8 @@
     badgeCopyLink: document.getElementById('badge-copy-link'),
     badgeFeedback: document.getElementById('badge-feedback'),
     themeSelect: document.getElementById('theme-select'),
+    retentionRows: document.getElementById('retention-rows'),
+    retentionFeedback: document.getElementById('retention-feedback'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -85,6 +87,7 @@
   var state = loadState();
   var autoTimer = null;
   applyTheme();
+  applyRetention();
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -151,6 +154,7 @@
       digestLastSent: 0,
       webhookQueue: [],
       theme: 'system',
+      retention: { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 },
       autoCheck: true
     };
   }
@@ -187,6 +191,13 @@
         return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
       }).slice(0, 20);
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
+      if (!parsed.retention || typeof parsed.retention !== 'object') parsed.retention = {};
+      var retentionDefaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
+      Object.keys(retentionDefaults).forEach(function (key) {
+        var val = parsed.retention[key];
+        if (typeof val !== 'number' || val < 1 || val > 1000) val = retentionDefaults[key];
+        parsed.retention[key] = Math.floor(val);
+      });
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -275,7 +286,7 @@
       status: status,
       time: Date.now()
     });
-    if (state.events.length > 100) state.events.length = 100;
+    if (state.events.length > retentionLimit('events')) state.events.length = retentionLimit('events');
   }
 
   function startIncident(bot) {
@@ -293,7 +304,7 @@
       resolution: '',
       severity: 'medium'
     });
-    if (state.incidents.length > 100) state.incidents.length = 100;
+    if (state.incidents.length > retentionLimit('incidents')) state.incidents.length = retentionLimit('incidents');
   }
 
   function endIncident(bot) {
@@ -893,6 +904,7 @@
     if (wallView.open) renderWall();
     renderBadge();
     renderForwardOverrides();
+    renderRetentionCounts();
   }
 
   function openModal(bot) {
@@ -1758,7 +1770,7 @@
       time: Date.now()
     };
     state.tests.unshift(entry);
-    if (state.tests.length > 50) state.tests.length = 50;
+    if (state.tests.length > retentionLimit('tests')) state.tests.length = retentionLimit('tests');
     saveState();
     cmdView.sending = false;
     els.cmdSend.disabled = false;
@@ -1964,7 +1976,7 @@
       duration: typeof ev.duration === 'number' ? ev.duration : null,
       replay: null
     });
-    if (state.webhookEvents.length > 100) state.webhookEvents.length = 100;
+    if (state.webhookEvents.length > retentionLimit('webhookEvents')) state.webhookEvents.length = retentionLimit('webhookEvents');
     return true;
   }
 
@@ -2690,7 +2702,7 @@
       message: message,
       time: toast.time
     });
-    if (state.alertHistory.length > 100) state.alertHistory.length = 100;
+    if (state.alertHistory.length > retentionLimit('alertHistory')) state.alertHistory.length = retentionLimit('alertHistory');
     saveState();
     if (alertLogView.open) renderAlertLog();
     alertToasts.unshift(toast);
@@ -3273,6 +3285,16 @@
           }).slice(0, 20)
         : [],
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
+      retention: (function () {
+        var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
+        var src = data.retention && typeof data.retention === 'object' ? data.retention : {};
+        var out = {};
+        Object.keys(defaults).forEach(function (key) {
+          var val = src[key];
+          out[key] = typeof val === 'number' && val >= 1 && val <= 1000 ? Math.floor(val) : defaults[key];
+        });
+        return out;
+      })(),
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -3301,6 +3323,7 @@
       digestLastSent: state.digestLastSent,
       webhookQueue: state.webhookQueue,
       theme: state.theme,
+      retention: state.retention,
       autoCheck: state.autoCheck
     };
     try {
@@ -3367,6 +3390,8 @@
       closeWall();
       applyTheme();
       if (els.themeSelect) els.themeSelect.value = state.theme;
+      syncRetentionInputs();
+      applyRetention();
       forwardView.lastStatus = null;
       renderForwardStatus();
       renderForwardQueue();
@@ -4122,6 +4147,111 @@
     document.documentElement.setAttribute('data-theme', resolvedTheme());
   }
 
+  /* Data retention controls */
+  var RETENTION_SECTIONS = [
+    { key: 'events', label: 'Status events' },
+    { key: 'tests', label: 'Tests' },
+    { key: 'incidents', label: 'Incidents' },
+    { key: 'webhookEvents', label: 'Webhook events' },
+    { key: 'alertHistory', label: 'Alert entries' }
+  ];
+  var RETENTION_DEFAULTS = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
+
+  function retentionLimit(key) {
+    var ret = state.retention || {};
+    var value = ret[key];
+    if (typeof value !== 'number' || value < 1 || value > 1000) {
+      return RETENTION_DEFAULTS[key] || 100;
+    }
+    return Math.floor(value);
+  }
+
+  function applyRetention() {
+    RETENTION_SECTIONS.forEach(function (section) {
+      var key = section.key;
+      if (!Array.isArray(state[key])) {
+        state[key] = [];
+        return;
+      }
+      var limit = retentionLimit(key);
+      if (state[key].length > limit) state[key].length = limit;
+    });
+  }
+
+  function renderRetentionCounts() {
+    if (!els.retentionRows) return;
+    RETENTION_SECTIONS.forEach(function (section) {
+      var el = els.retentionRows.querySelector('[data-count="' + section.key + '"]');
+      if (el) {
+        var count = Array.isArray(state[section.key]) ? state[section.key].length : 0;
+        el.textContent = count + (count === 1 ? ' stored' : ' stored');
+      }
+    });
+  }
+
+  function syncRetentionInputs() {
+    if (!els.retentionRows) return;
+    RETENTION_SECTIONS.forEach(function (section) {
+      var input = els.retentionRows.querySelector('input[data-retention="' + section.key + '"]');
+      if (input) input.value = retentionLimit(section.key);
+    });
+  }
+
+  function showRetentionFeedback(message, kind) {
+    if (!els.retentionFeedback) return;
+    els.retentionFeedback.textContent = message;
+    els.retentionFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
+  }
+
+  function initRetention() {
+    if (!els.retentionRows) return;
+    els.retentionRows.innerHTML = RETENTION_SECTIONS.map(function (section) {
+      return (
+        '<div class="retention-row">' +
+          '<div class="retention-info">' +
+            '<div class="retention-label">' + section.label + '</div>' +
+            '<div class="retention-count" data-count="' + section.key + '"></div>' +
+          '</div>' +
+          '<input class="retention-input" type="number" min="1" max="1000" data-retention="' + section.key + '" aria-label="' + section.label + ' limit">' +
+          '<button class="text-btn danger retention-clear" type="button" data-clear="' + section.key + '">Clear</button>' +
+        '</div>'
+      );
+    }).join('');
+    syncRetentionInputs();
+    renderRetentionCounts();
+    els.retentionRows.addEventListener('change', function (e) {
+      var input = e.target.closest('input[data-retention]');
+      if (!input) return;
+      var key = input.getAttribute('data-retention');
+      var value = parseInt(input.value, 10);
+      if (isNaN(value) || value < 1) value = 1;
+      if (value > 1000) value = 1000;
+      if (!state.retention) state.retention = {};
+      state.retention[key] = value;
+      input.value = value;
+      applyRetention();
+      saveState();
+      render();
+      renderRetentionCounts();
+      var section = null;
+      RETENTION_SECTIONS.forEach(function (s) { if (s.key === key) section = s; });
+      showRetentionFeedback('Keeping at most ' + value + ' for ' + (section ? section.label.toLowerCase() : key) + '.', 'ok');
+    });
+    els.retentionRows.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-clear]');
+      if (!btn) return;
+      var key = btn.getAttribute('data-clear');
+      var section = null;
+      RETENTION_SECTIONS.forEach(function (s) { if (s.key === key) section = s; });
+      if (!section) return;
+      state[key] = [];
+      saveState();
+      render();
+      renderRetentionCounts();
+      showRetentionFeedback('Cleared ' + section.label.toLowerCase() + '.', 'ok');
+    });
+  }
+
   function initTheme() {
     if (!els.themeSelect) return;
     els.themeSelect.value = state.theme === 'light' || state.theme === 'dark' ? state.theme : 'system';
@@ -4202,6 +4332,8 @@
   initWall();
   initBadge();
   initTheme();
+  initRetention();
+  applyRetention();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
