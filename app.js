@@ -37,6 +37,8 @@
     bulkUnmute: document.getElementById('bulk-unmute'),
     botSearch: document.getElementById('bot-search'),
     botSearchClear: document.getElementById('bot-search-clear'),
+    csvImport: document.getElementById('csv-import'),
+    csvFeedback: document.getElementById('csv-feedback'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -3750,6 +3752,189 @@
     }
   }
 
+  function parseCsv(text) {
+    var rows = [];
+    var row = [];
+    var field = '';
+    var inQuotes = false;
+    var s = String(text || '').replace(/^\uFEFF/, '');
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (s[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field);
+        field = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && s[i + 1] === '\n') i++;
+        row.push(field);
+        field = '';
+        if (row.length > 1 || row[0] !== '') rows.push(row);
+        row = [];
+      } else {
+        field += ch;
+      }
+    }
+    if (field !== '' || row.length) {
+      row.push(field);
+      if (row.length > 1 || row[0] !== '') rows.push(row);
+    }
+    return rows;
+  }
+
+  function normalizeCsvHeader(value) {
+    return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  function showCsvFeedback(message, kind) {
+    if (!els.csvFeedback) return;
+    els.csvFeedback.textContent = message;
+    els.csvFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
+  }
+
+  function importBotsCsv(text) {
+    var rows = parseCsv(text);
+    if (!rows.length) {
+      showCsvFeedback('Import failed: the CSV file is empty.', 'error');
+      return;
+    }
+    var header = rows[0].map(normalizeCsvHeader);
+    function findCol(names) {
+      for (var i = 0; i < names.length; i++) {
+        var idx = header.indexOf(names[i]);
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    }
+    var cols = {
+      name: findCol(['name', 'botname', 'bot']),
+      endpoint: findCol(['endpoint', 'url', 'baseurl', 'endpointurl']),
+      environment: findCol(['environment', 'env']),
+      interval: findCol(['interval', 'intervalsec', 'intervalseconds', 'checkinterval', 'checkevery', 'checkeverysec']),
+      latency: findCol(['latency', 'latencylimit', 'latencylimitms', 'latencythreshold', 'latencythresholdms']),
+      missed: findCol(['missed', 'missedbeats', 'missedheartbeats'])
+    };
+    if (cols.name === -1) {
+      showCsvFeedback('Import failed: the CSV needs a "name" column.', 'error');
+      return;
+    }
+    function cell(row, idx) {
+      if (idx === -1 || idx >= row.length) return '';
+      return String(row[idx] === undefined || row[idx] === null ? '' : row[idx]).trim();
+    }
+    var imported = 0;
+    var skipped = [];
+    for (var r = 1; r < rows.length; r++) {
+      var row = rows[r];
+      var rowNumber = r + 1;
+      var name = cell(row, cols.name);
+      if (!name) {
+        skipped.push('row ' + rowNumber + ' (missing name)');
+        continue;
+      }
+      var endpoint = cell(row, cols.endpoint);
+      if (endpoint && !/^(https?:\/\/|demo:\/\/)/i.test(endpoint)) {
+        skipped.push('row ' + rowNumber + ' (invalid endpoint URL)');
+        continue;
+      }
+      var interval = 30;
+      var intervalRaw = cell(row, cols.interval);
+      if (intervalRaw) {
+        interval = parseInt(intervalRaw, 10);
+        if (!(interval >= 5 && interval <= 86400)) {
+          skipped.push('row ' + rowNumber + ' (invalid check interval)');
+          continue;
+        }
+      }
+      var latency = 300;
+      var latencyRaw = cell(row, cols.latency);
+      if (latencyRaw) {
+        latency = parseInt(latencyRaw, 10);
+        if (!(latency >= 1)) {
+          skipped.push('row ' + rowNumber + ' (invalid latency limit)');
+          continue;
+        }
+      }
+      var missed = 2;
+      var missedRaw = cell(row, cols.missed);
+      if (missedRaw) {
+        missed = parseInt(missedRaw, 10);
+        if (!(missed >= 1)) {
+          skipped.push('row ' + rowNumber + ' (invalid missed heartbeats)');
+          continue;
+        }
+      }
+      var environment = cell(row, cols.environment);
+      state.bots.push({
+        id: uid(),
+        name: name,
+        endpoint: endpoint || 'simulated://' + name.toLowerCase().replace(/\s+/g, '-'),
+        checkPath: '',
+        checkQuery: '',
+        logsUrl: '',
+        commandUrl: '',
+        eventsUrl: '',
+        environment: environment,
+        owner: '',
+        token: '',
+        simulated: !endpoint,
+        reliability: 0.85,
+        muted: false,
+        errorLogAlerts: true,
+        status: 'unknown',
+        latency: null,
+        httpStatus: null,
+        error: null,
+        lastCheck: null,
+        lastOk: null,
+        onlineSince: null,
+        latencyHistory: [],
+        checkResults: [],
+        intervalSec: interval,
+        latencyThresholdMs: latency,
+        missedHeartbeats: missed,
+        checkMethod: 'GET',
+        checkHeaders: '',
+        expectedStatus: 200,
+        retryCount: 2,
+        maintenanceStart: '',
+        maintenanceEnd: ''
+      });
+      imported++;
+    }
+    if (imported) saveState();
+    render();
+    var parts = [];
+    parts.push('Imported ' + imported + (imported === 1 ? ' bot' : ' bots') + '.');
+    if (skipped.length) {
+      parts.push('Skipped ' + skipped.length + (skipped.length === 1 ? ' row' : ' rows') + ': ' + skipped.join(', ') + '.');
+    }
+    showCsvFeedback(parts.join(' '), imported ? 'ok' : 'error');
+  }
+
+  function handleCsvImportFile(file) {
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      importBotsCsv(reader.result);
+    };
+    reader.onerror = function () {
+      showCsvFeedback('Import failed: the file could not be read.', 'error');
+    };
+    reader.readAsText(file);
+  }
+
   function initBotSearch() {
     if (!els.botSearch) return;
     els.botSearch.addEventListener('input', function () {
@@ -3763,6 +3948,13 @@
         botSearchQuery = '';
         els.botSearchClear.hidden = true;
         renderBots();
+      });
+    }
+    if (els.csvImport) {
+      els.csvImport.addEventListener('change', function () {
+        var file = els.csvImport.files && els.csvImport.files[0];
+        handleCsvImportFile(file);
+        els.csvImport.value = '';
       });
     }
   }

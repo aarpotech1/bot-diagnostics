@@ -42,7 +42,13 @@
     <section class="panel">
       <div class="panel-head">
         <h2>Bots</h2>
-        <button class="ghost" id="btn-add">+ Add bot</button>
+        <div class="bot-head-actions">
+          <label class="ghost csv-import-label">
+            Import CSV
+            <input type="file" id="csv-import" accept=".csv,text/csv">
+          </label>
+          <button class="ghost" id="btn-add">+ Add bot</button>
+        </div>
       </div>
       <div class="bulk-bar" id="bulk-bar">
         <label class="bulk-select-all">
@@ -56,6 +62,7 @@
           <button class="text-btn" id="bulk-unmute" type="button">Unmute</button>
         </div>
       </div>
+      <div id="csv-feedback" class="backup-feedback" role="status"></div>
       <div class="bot-search">
         <input id="bot-search" type="search" placeholder="Search bots by name, environment, or endpoint" autocomplete="off" aria-label="Search bots">
         <button class="ghost" id="bot-search-clear" type="button" hidden>Clear</button>
