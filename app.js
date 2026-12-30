@@ -72,6 +72,7 @@
     forwardTest: document.getElementById('forward-test'),
     forwardStatus: document.getElementById('forward-status'),
     forwardQueue: document.getElementById('forward-queue'),
+    forwardOverrides: document.getElementById('forward-overrides'),
     digestEnabled: document.getElementById('digest-enabled'),
     digestFrequency: document.getElementById('digest-frequency'),
     digestSend: document.getElementById('digest-send'),
@@ -97,6 +98,7 @@
       eventsUrl: '',
       environment: environment || '',
       owner: '',
+      alertWebhookUrl: '',
       token: '',
       simulated: true,
       reliability: reliability,
@@ -201,6 +203,7 @@
         bot.retryCount = Math.floor(bot.retryCount);
         if (typeof bot.environment !== 'string') bot.environment = '';
         if (typeof bot.owner !== 'string') bot.owner = '';
+        if (typeof bot.alertWebhookUrl !== 'string') bot.alertWebhookUrl = '';
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
         if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
       });
@@ -881,6 +884,7 @@
     if (alertLogView.open) renderAlertLog();
     if (wallView.open) renderWall();
     renderBadge();
+    renderForwardOverrides();
   }
 
   function openModal(bot) {
@@ -935,6 +939,10 @@
           '<div class="field">' +
             '<label for="f-eventsUrl">Webhook events endpoint URL (optional)</label>' +
             '<input id="f-eventsUrl" name="eventsUrl" placeholder="https://mybot.example.com/events" value="' + esc(b.eventsUrl || '') + '">' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-alert-webhook">Alert webhook override (optional)</label>' +
+            '<input id="f-alert-webhook" name="alertWebhook" type="url" placeholder="Uses the global webhook URL" value="' + esc(b.alertWebhookUrl || '') + '">' +
           '</div>' +
           '<div class="field-row">' +
             '<div class="field">' +
@@ -1007,6 +1015,7 @@
       var logsUrl = form.logsUrl.value.trim();
       var commandUrl = form.commandUrl.value.trim();
       var eventsUrl = form.eventsUrl.value.trim();
+      var alertWebhook = ((document.getElementById('f-alert-webhook') || {}).value || '').trim();
       var token = form.token.value.trim();
       var intervalSec = parseInt(form.interval.value, 10);
       var latencyThresholdMs = parseInt(form.latency.value, 10);
@@ -1040,6 +1049,7 @@
         bot.logsUrl = logsUrl;
         bot.commandUrl = commandUrl;
         bot.eventsUrl = eventsUrl;
+        bot.alertWebhookUrl = alertWebhook;
         bot.intervalSec = intervalSec;
         bot.latencyThresholdMs = latencyThresholdMs;
         bot.missedHeartbeats = missedHeartbeats;
@@ -1073,6 +1083,7 @@
           eventsUrl: eventsUrl,
           environment: environment,
           owner: owner,
+          alertWebhookUrl: alertWebhook,
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
@@ -2861,7 +2872,7 @@
   }
 
   function forwardAlert(bot, type, title, message) {
-    var url = state.alertWebhookUrl;
+    var url = (bot && bot.alertWebhookUrl && bot.alertWebhookUrl.trim()) || state.alertWebhookUrl;
     if (!url) return;
     var payload = {
       title: title,
@@ -2923,6 +2934,27 @@
     els.forwardTest.textContent = 'Send test alert';
   }
 
+  function renderForwardOverrides() {
+    if (!els.forwardOverrides) return;
+    var overrides = state.bots.filter(function (bot) {
+      return bot.alertWebhookUrl && bot.alertWebhookUrl.trim();
+    });
+    if (!overrides.length) {
+      els.forwardOverrides.innerHTML = '';
+      return;
+    }
+    els.forwardOverrides.innerHTML =
+      '<div class="forward-overrides-title">Per-bot overrides (' + overrides.length + ')</div>' +
+      overrides.map(function (bot) {
+        return (
+          '<div class="forward-override-item">' +
+            '<span class="forward-queue-name">' + esc(bot.name) + '</span> → ' +
+            '<span class="forward-override-url">' + esc(bot.alertWebhookUrl.trim()) + '</span>' +
+          '</div>'
+        );
+      }).join('');
+  }
+
   function initForward() {
     if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
     if (els.forwardSave) els.forwardSave.addEventListener('click', saveForwardUrl);
@@ -2947,6 +2979,7 @@
     }
     renderForwardStatus();
     renderForwardQueue();
+    renderForwardOverrides();
     setInterval(forwardTick, 2000);
   }
 
@@ -3155,6 +3188,7 @@
       eventsUrl: bot.eventsUrl || '',
       environment: typeof bot.environment === 'string' ? bot.environment : '',
       owner: typeof bot.owner === 'string' ? bot.owner : '',
+      alertWebhookUrl: typeof bot.alertWebhookUrl === 'string' ? bot.alertWebhookUrl : '',
       token: bot.token || '',
       simulated: !!bot.simulated,
       reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
@@ -3894,6 +3928,7 @@
         eventsUrl: '',
         environment: environment,
         owner: '',
+        alertWebhookUrl: '',
         token: '',
         simulated: !endpoint,
         reliability: 0.85,
