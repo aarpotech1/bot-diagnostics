@@ -98,6 +98,7 @@
     wallRoot: document.getElementById('wall-root'),
     btnWall: document.getElementById('btn-wall'),
     envFilter: document.getElementById('env-filter'),
+    overviewSort: document.getElementById('overview-sort'),
     btnCheckEnv: document.getElementById('btn-check-env'),
     forwardUrl: document.getElementById('forward-url'),
     forwardSave: document.getElementById('forward-save'),
@@ -190,6 +191,7 @@
       logFilters: [],
       theme: 'system',
       passcodeHash: '',
+      overviewSort: 'default',
       prettyJson: false,
       collapsedPanels: {},
       undoDelaySec: 8,
@@ -235,6 +237,7 @@
       }).slice(0, 20);
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
       if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
+      if (['default', 'name', 'status', 'latency', 'environment'].indexOf(parsed.overviewSort) === -1) parsed.overviewSort = 'default';
       if (typeof parsed.prettyJson !== 'boolean') parsed.prettyJson = false;
       if (!parsed.collapsedPanels || typeof parsed.collapsedPanels !== 'object') parsed.collapsedPanels = {};
       if (typeof parsed.undoDelaySec !== 'number' || parsed.undoDelaySec < 1) parsed.undoDelaySec = 8;
@@ -983,9 +986,42 @@
       els.overview.innerHTML = '<div class="empty">No bots yet. Add a bot to see fleet health here.</div>';
       return;
     }
-    var visibleBots = overviewFilter === 'all' ? state.bots : state.bots.filter(function (bot) {
+    var visibleBots = overviewFilter === 'all' ? state.bots.slice() : state.bots.filter(function (bot) {
       return (bot.environment || '').trim() === overviewFilter;
     });
+    var sortMode = state.overviewSort || 'default';
+    if (els.overviewSort) els.overviewSort.value = sortMode;
+    if (sortMode === 'name') {
+      visibleBots.sort(function (a, b) {
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+      });
+    } else if (sortMode === 'status') {
+      var rank = { offline: 0, unknown: 1, online: 2 };
+      visibleBots.sort(function (a, b) {
+        var ra = rank[a.status] === undefined ? 1 : rank[a.status];
+        var rb = rank[b.status] === undefined ? 1 : rank[b.status];
+        if (ra !== rb) return ra - rb;
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+      });
+    } else if (sortMode === 'latency') {
+      visibleBots.sort(function (a, b) {
+        var la = typeof a.latency === 'number' ? a.latency : -1;
+        var lb = typeof b.latency === 'number' ? b.latency : -1;
+        if (la !== lb) return lb - la;
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+      });
+    } else if (sortMode === 'environment') {
+      visibleBots.sort(function (a, b) {
+        var ea = (a.environment || '').toLowerCase();
+        var eb = (b.environment || '').toLowerCase();
+        if (ea !== eb) {
+          if (!ea) return 1;
+          if (!eb) return -1;
+          return ea.localeCompare(eb);
+        }
+        return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+      });
+    }
     var tiles = visibleBots.map(function (bot) {
       var alerts = botAlerts(bot);
       var flagged = alerts.length > 0;
@@ -1179,6 +1215,14 @@
     }
     if (els.btnCheckEnv) {
       els.btnCheckEnv.addEventListener('click', checkEnvironment);
+    }
+    if (els.overviewSort) {
+      els.overviewSort.addEventListener('change', function () {
+        var value = els.overviewSort.value;
+        state.overviewSort = ['default', 'name', 'status', 'latency', 'environment'].indexOf(value) !== -1 ? value : 'default';
+        saveState();
+        renderOverview();
+      });
     }
   }
 
@@ -4196,6 +4240,7 @@
         : [],
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
+      overviewSort: ['default', 'name', 'status', 'latency', 'environment'].indexOf(data.overviewSort) !== -1 ? data.overviewSort : 'default',
       prettyJson: data.prettyJson === true,
       collapsedPanels: data.collapsedPanels && typeof data.collapsedPanels === 'object' ? data.collapsedPanels : {},
       undoDelaySec: typeof data.undoDelaySec === 'number' && data.undoDelaySec >= 1 ? data.undoDelaySec : 8,
@@ -4240,6 +4285,7 @@
       logFilters: state.logFilters,
       theme: state.theme,
       passcodeHash: state.passcodeHash,
+      overviewSort: state.overviewSort,
       prettyJson: state.prettyJson,
       collapsedPanels: state.collapsedPanels,
       undoDelaySec: state.undoDelaySec,

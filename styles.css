@@ -3361,6 +3361,16 @@ h.sr-only {
 
 .cmd-history-item.slow { border-left-color: #f59e0b; }
 
+#overview-sort {
+  max-width: 150px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
