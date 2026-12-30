@@ -3327,6 +3327,40 @@ h.sr-only {
   border: 0;
 }
 
+.cmd-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.cmd-summary-warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+:root[data-theme="dark"] .cmd-summary-warn { color: #fbbf24; }
+
+.slow-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: rgba(245, 158, 11, 0.2);
+  color: #b45309;
+}
+
+:root[data-theme="dark"] .slow-badge { color: #fbbf24; }
+
+.cmd-history-item.slow { border-left-color: #f59e0b; }
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

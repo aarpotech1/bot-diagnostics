@@ -154,6 +154,7 @@
       missedHeartbeats: 2,
       uptimeThreshold: 95,
       escalationMinutes: 0,
+      responseBudgetMs: 0,
       checkMethod: 'GET',
       checkHeaders: '',
       expectedStatus: 200,
@@ -262,6 +263,7 @@
         if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
         if (typeof bot.uptimeThreshold !== 'number' || bot.uptimeThreshold < 1 || bot.uptimeThreshold > 100) bot.uptimeThreshold = 95;
         if (typeof bot.escalationMinutes !== 'number' || bot.escalationMinutes < 0) bot.escalationMinutes = 0;
+        if (typeof bot.responseBudgetMs !== 'number' || bot.responseBudgetMs < 0) bot.responseBudgetMs = 0;
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
@@ -1146,6 +1148,7 @@
         missedHeartbeats: 2,
         uptimeThreshold: 95,
         escalationMinutes: 0,
+        responseBudgetMs: 0,
         checkMethod: 'GET',
         checkHeaders: '',
         expectedStatus: 200,
@@ -1320,6 +1323,10 @@
             '<label for="f-escalation">Escalation reminder after (minutes, 0 = off)</label>' +
             '<input id="f-escalation" name="escalationMinutes" type="number" min="0" value="' + (typeof b.escalationMinutes === 'number' ? b.escalationMinutes : 0) + '">' +
           '</div>' +
+          '<div class="field">' +
+            '<label for="f-response-budget">Command response budget (ms, 0 = off)</label>' +
+            '<input id="f-response-budget" name="responseBudgetMs" type="number" min="0" value="' + (typeof b.responseBudgetMs === 'number' ? b.responseBudgetMs : 0) + '">' +
+          '</div>' +
           '<div class="field-row two">' +
             '<div class="field">' +
               '<label for="f-maint-start">Maintenance start</label>' +
@@ -1385,6 +1392,8 @@
       if (!(uptimeThreshold >= 1 && uptimeThreshold <= 100)) uptimeThreshold = 95;
       var escalationMinutes = parseInt((document.getElementById('f-escalation') || {}).value, 10);
       if (isNaN(escalationMinutes) || escalationMinutes < 0) escalationMinutes = 0;
+      var responseBudgetMs = parseInt((document.getElementById('f-response-budget') || {}).value, 10);
+      if (isNaN(responseBudgetMs) || responseBudgetMs < 0) responseBudgetMs = 0;
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
@@ -1423,6 +1432,7 @@
         bot.retryCount = retryCount;
         bot.uptimeThreshold = uptimeThreshold;
         bot.escalationMinutes = escalationMinutes;
+        bot.responseBudgetMs = responseBudgetMs;
         bot.environment = environment;
         bot.owner = owner;
         bot.runbook = runbook;
@@ -1476,6 +1486,7 @@
           retryCount: retryCount,
           uptimeThreshold: uptimeThreshold,
           escalationMinutes: escalationMinutes,
+          responseBudgetMs: responseBudgetMs,
           maintenanceStart: maintStart,
           maintenanceEnd: maintEnd,
           maintenanceDays: maintDays
@@ -2543,6 +2554,7 @@
     }
 
     var botTests = state.tests.filter(function (t) { return t.botId === bot.id; });
+    var budget = typeof bot.responseBudgetMs === 'number' && bot.responseBudgetMs > 0 ? bot.responseBudgetMs : 0;
 
     if (!botTests.length) {
       els.cmdResult.innerHTML = '<div class="cmd-empty">Send a command or message to test how this bot responds.</div>';
@@ -2550,6 +2562,8 @@
       var latest = botTests[0];
       var meta = 'Round trip: ' + latest.duration + ' ms';
       if (latest.httpStatus !== null && latest.httpStatus !== undefined) meta += ' · HTTP ' + latest.httpStatus;
+      var slowCount = 0;
+      botTests.forEach(function (t) { if (budget && t.duration > budget) slowCount++; });
       var output = '';
       if (latest.ok) {
         output = latest.response ? esc(formatJsonBody(latest.response).text) : '(empty response)';
@@ -2557,11 +2571,20 @@
         if (latest.error) output += 'Error: ' + esc(latest.error);
         if (latest.response) output += (output ? '\n\n' : '') + esc(latest.response);
       }
-      els.cmdResult.innerHTML =
+      var summaryHtml = '<div class="cmd-summary"><span>' + botTests.length + ' recent ' + (botTests.length === 1 ? 'test' : 'tests') + '</span>' +
+        (budget
+          ? '<span>Budget ' + budget + ' ms</span>' +
+            '<span class="cmd-summary-warn">' + slowCount + ' slow ' + (slowCount === 1 ? 'warning' : 'warnings') + '</span>'
+          : '') +
+        '</div>';
+      var slowBadge = budget && latest.duration > budget
+        ? '<span class="slow-badge">Slow</span>'
+        : '';
+      els.cmdResult.innerHTML = summaryHtml +
         '<div class="cmd-result-card ' + (latest.ok ? 'ok' : 'fail') + '">' +
           '<div class="cmd-result-top">' +
             '<span class="cmd-result-status">' + (latest.ok ? 'Success' : 'Failed') + '</span>' +
-            '<span>' + meta + '</span>' +
+            '<span>' + slowBadge + ' ' + meta + '</span>' +
           '</div>' +
           '<pre class="cmd-output">' + output + '</pre>' +
         '</div>';
@@ -2573,11 +2596,13 @@
     }
     els.cmdHistory.innerHTML = botTests.slice(0, 20).map(function (t) {
       var preview = t.ok ? (t.response || '(empty response)') : (t.error || 'Request failed');
+      var isSlow = budget && t.duration > budget;
       return (
-        '<div class="cmd-history-item ' + (t.ok ? 'ok' : 'fail') + '">' +
+        '<div class="cmd-history-item ' + (t.ok ? 'ok' : 'fail') + (isSlow ? ' slow' : '') + '">' +
           '<div class="cmd-history-top">' +
             '<span class="history-time">' + formatClock(t.time) + '</span>' +
             '<span>' + t.duration + ' ms</span>' +
+            (isSlow ? '<span class="slow-badge">Slow</span>' : '') +
             (t.httpStatus !== null && t.httpStatus !== undefined ? '<span>HTTP ' + t.httpStatus + '</span>' : '') +
           '</div>' +
           '<div class="cmd-history-command">' + esc(t.text) + '</div>' +
@@ -4095,6 +4120,7 @@
       missedHeartbeats: typeof bot.missedHeartbeats === 'number' && bot.missedHeartbeats >= 1 ? bot.missedHeartbeats : 2,
       uptimeThreshold: typeof bot.uptimeThreshold === 'number' && bot.uptimeThreshold >= 1 && bot.uptimeThreshold <= 100 ? bot.uptimeThreshold : 95,
       escalationMinutes: typeof bot.escalationMinutes === 'number' && bot.escalationMinutes >= 0 ? Math.floor(bot.escalationMinutes) : 0,
+      responseBudgetMs: typeof bot.responseBudgetMs === 'number' && bot.responseBudgetMs >= 0 ? Math.floor(bot.responseBudgetMs) : 0,
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
@@ -5231,6 +5257,7 @@
         missedHeartbeats: missed,
         uptimeThreshold: 95,
         escalationMinutes: 0,
+        responseBudgetMs: 0,
         checkMethod: 'GET',
         checkHeaders: '',
         expectedStatus: 200,
