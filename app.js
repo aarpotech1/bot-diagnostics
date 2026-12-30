@@ -166,6 +166,8 @@
       expectedStatus: 200,
       responseHeaderName: '',
       responseHeaderValue: '',
+      healthJsonPath: '',
+      healthJsonValue: '',
       retryCount: 2,
       maintenanceStart: '',
       maintenanceEnd: '',
@@ -289,6 +291,8 @@
         if (typeof bot.responseBudgetMs !== 'number' || bot.responseBudgetMs < 0) bot.responseBudgetMs = 0;
         if (typeof bot.responseHeaderName !== 'string') bot.responseHeaderName = '';
         if (typeof bot.responseHeaderValue !== 'string') bot.responseHeaderValue = '';
+        if (typeof bot.healthJsonPath !== 'string') bot.healthJsonPath = '';
+        if (typeof bot.healthJsonValue !== 'string') bot.healthJsonValue = '';
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
@@ -571,6 +575,66 @@
     return '';
   }
 
+  function getJsonPathValue(obj, path) {
+    var parts = String(path || '').split('.');
+    var current = obj;
+    for (var i = 0; i < parts.length; i++) {
+      var key = parts[i];
+      if (key === '') continue;
+      if (current === null || current === undefined || typeof current !== 'object') {
+        return { found: false };
+      }
+      if (Array.isArray(current) && /^\d+$/.test(key)) {
+        if (parseInt(key, 10) >= current.length) return { found: false };
+        current = current[parseInt(key, 10)];
+      } else if (Object.prototype.hasOwnProperty.call(current, key)) {
+        current = current[key];
+      } else {
+        return { found: false };
+      }
+    }
+    return { found: true, value: current };
+  }
+
+  async function verifyJsonPathAssertion(bot, res) {
+    var path = (bot.healthJsonPath || '').trim();
+    if (!path) return '';
+    var expectedRaw = typeof bot.healthJsonValue === 'string' ? bot.healthJsonValue.trim() : '';
+    var bodyText;
+    try {
+      bodyText = await res.text();
+    } catch (e) {
+      return 'Degraded: could not read response body to check "' + path + '"';
+    }
+    var parsed;
+    try {
+      parsed = JSON.parse(bodyText);
+    } catch (e) {
+      return 'Degraded: response is not valid JSON (cannot check "' + path + '")';
+    }
+    var result = getJsonPathValue(parsed, path);
+    if (!result.found) {
+      return 'Degraded: JSON path "' + path + '" was not found in the response' +
+        (expectedRaw ? ' (expected ' + expectedRaw + ')' : '');
+    }
+    if (!expectedRaw) return '';
+    var actual = result.value;
+    var actualStr = typeof actual === 'string' ? actual : JSON.stringify(actual);
+    var expectedParsed;
+    try {
+      expectedParsed = JSON.parse(expectedRaw);
+    } catch (e) {
+      expectedParsed = expectedRaw;
+    }
+    var matches = typeof expectedParsed === 'string'
+      ? String(actualStr) === expectedParsed
+      : JSON.stringify(expectedParsed) === JSON.stringify(actual);
+    if (!matches) {
+      return 'Degraded: JSON path "' + path + '" was ' + actualStr + ', expected ' + expectedRaw;
+    }
+    return '';
+  }
+
   async function probe(bot) {
     var controller = new AbortController();
     var timer = setTimeout(function () { controller.abort(); }, CHECK_TIMEOUT);
@@ -600,6 +664,10 @@
       var headerCheck = verifyResponseHeader(bot, res.headers);
       if (headerCheck) {
         return { ok: true, degraded: true, latency: latency, httpStatus: res.status, note: headerCheck };
+      }
+      var jsonCheck = await verifyJsonPathAssertion(bot, res);
+      if (jsonCheck) {
+        return { ok: true, degraded: true, latency: latency, httpStatus: res.status, note: jsonCheck };
       }
       return { ok: true, latency: latency, httpStatus: res.status };
     } catch (err) {
@@ -1477,6 +1545,16 @@
               '<input id="f-resp-header-value" name="responseHeaderValue" placeholder="ok" value="' + esc(b.responseHeaderValue || '') + '">' +
             '</div>' +
           '</div>' +
+          '<div class="field-row two">' +
+            '<div class="field">' +
+              '<label for="f-json-path">Expected JSON path</label>' +
+              '<input id="f-json-path" name="healthJsonPath" placeholder="status.healthy" value="' + esc(b.healthJsonPath || '') + '">' +
+            '</div>' +
+            '<div class="field">' +
+              '<label for="f-json-value">Expected JSON value</label>' +
+              '<input id="f-json-value" name="healthJsonValue" placeholder="true" value="' + esc(b.healthJsonValue || '') + '">' +
+            '</div>' +
+          '</div>' +
           '<div class="field">' +
             '<label for="f-headers">Custom headers (one per line, Name: Value)</label>' +
             '<textarea id="f-headers" name="checkHeaders" class="headers-input" rows="2" placeholder="X-Api-Key: secret">' + esc(b.checkHeaders || '') + '</textarea>' +
@@ -1577,6 +1655,8 @@
       var checkHeaders = ((document.getElementById('f-headers') || {}).value || '').trim();
       var responseHeaderName = ((document.getElementById('f-resp-header-name') || {}).value || '').trim();
       var responseHeaderValue = ((document.getElementById('f-resp-header-value') || {}).value || '').trim();
+      var healthJsonPath = ((document.getElementById('f-json-path') || {}).value || '').trim();
+      var healthJsonValue = ((document.getElementById('f-json-value') || {}).value || '').trim();
       var environment = ((document.getElementById('f-environment') || {}).value || '').trim();
       var owner = ((document.getElementById('f-owner') || {}).value || '').trim();
       var runbook = ((document.getElementById('f-runbook') || {}).value || '').trim();
@@ -1613,6 +1693,8 @@
         bot.expectedStatus = expectedStatus;
         bot.responseHeaderName = responseHeaderName;
         bot.responseHeaderValue = responseHeaderValue;
+        bot.healthJsonPath = healthJsonPath;
+        bot.healthJsonValue = healthJsonValue;
         bot.retryCount = retryCount;
         bot.uptimeThreshold = uptimeThreshold;
         bot.escalationMinutes = escalationMinutes;
@@ -1669,6 +1751,8 @@
           expectedStatus: expectedStatus,
           responseHeaderName: responseHeaderName,
           responseHeaderValue: responseHeaderValue,
+          healthJsonPath: healthJsonPath,
+          healthJsonValue: healthJsonValue,
           retryCount: retryCount,
           uptimeThreshold: uptimeThreshold,
           escalationMinutes: escalationMinutes,
@@ -4524,6 +4608,8 @@
       responseBudgetMs: typeof bot.responseBudgetMs === 'number' && bot.responseBudgetMs >= 0 ? Math.floor(bot.responseBudgetMs) : 0,
       responseHeaderName: typeof bot.responseHeaderName === 'string' ? bot.responseHeaderName : '',
       responseHeaderValue: typeof bot.responseHeaderValue === 'string' ? bot.responseHeaderValue : '',
+      healthJsonPath: typeof bot.healthJsonPath === 'string' ? bot.healthJsonPath : '',
+      healthJsonValue: typeof bot.healthJsonValue === 'string' ? bot.healthJsonValue : '',
       checkMethod: bot.checkMethod === 'HEAD' || bot.checkMethod === 'POST' ? bot.checkMethod : 'GET',
       checkHeaders: typeof bot.checkHeaders === 'string' ? bot.checkHeaders : '',
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
