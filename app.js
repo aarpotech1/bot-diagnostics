@@ -3983,4 +3983,11 @@
   setupAutoCheck();
   checkAll();
   setInterval(render, 10000);
+  if ('serviceWorker' in navigator) {
+    try {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    } catch (e) {
+      // Service workers may be unavailable; the app still runs online.
+    }
+  }
 })();
