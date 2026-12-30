@@ -287,6 +287,16 @@
       <div id="forward-routes" class="forward-routes"></div>
     </section>
 
+    <section class="panel delivery-log-panel">
+      <div class="panel-head">
+        <h2>Alert delivery log</h2>
+        <button class="ghost" id="btn-delivery-log" type="button">Open full log</button>
+      </div>
+      <p class="hint">Every alert delivery — in-page toast, system notification, webhook — with what was sent, where, and whether it worked.</p>
+      <div id="delivery-log-summary" class="delivery-log-summary"></div>
+      <div id="delivery-log-recent" class="delivery-log-recent"></div>
+    </section>
+
     <section class="panel">
       <div class="panel-head">
         <h2>Summary digest</h2>
@@ -397,6 +407,7 @@
   <div id="alertlog-root"></div>
   <div id="wall-root"></div>
   <div id="share-root"></div>
+  <div id="deliverylog-root"></div>
   <div id="search-root"></div>
   <div id="lock-root"></div>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>

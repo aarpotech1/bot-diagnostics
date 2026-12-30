@@ -110,6 +110,10 @@
     btnWall: document.getElementById('btn-wall'),
     shareRoot: document.getElementById('share-root'),
     btnShare: document.getElementById('btn-share'),
+    deliveryLogRoot: document.getElementById('deliverylog-root'),
+    btnDeliveryLog: document.getElementById('btn-delivery-log'),
+    deliveryLogSummary: document.getElementById('delivery-log-summary'),
+    deliveryLogRecent: document.getElementById('delivery-log-recent'),
     envFilter: document.getElementById('env-filter'),
     fleetBanner: document.getElementById('fleet-banner'),
     overviewSort: document.getElementById('overview-sort'),
@@ -211,6 +215,7 @@
       digestFrequency: 'daily',
       digestLastSent: 0,
       webhookQueue: [],
+      deliveryLog: [],
       webhookTemplates: [],
       logFilters: [],
       theme: 'system',
@@ -258,6 +263,10 @@
       if (typeof parsed.digestEnabled !== 'boolean') parsed.digestEnabled = false;
       if (parsed.digestFrequency !== 'daily' && parsed.digestFrequency !== 'weekly') parsed.digestFrequency = 'daily';
       if (typeof parsed.digestLastSent !== 'number') parsed.digestLastSent = 0;
+      if (!Array.isArray(parsed.deliveryLog)) parsed.deliveryLog = [];
+      parsed.deliveryLog = parsed.deliveryLog.filter(function (entry) {
+        return entry && typeof entry.channel === 'string' && typeof entry.title === 'string';
+      }).slice(0, 200);
       if (!Array.isArray(parsed.webhookQueue)) parsed.webhookQueue = [];
       parsed.webhookQueue = parsed.webhookQueue.filter(function (entry) {
         return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
@@ -1879,6 +1888,7 @@
     if (alertLogView.open) renderAlertLog();
     if (wallView.open) renderWall();
     if (shareView.open) renderShareScreen();
+    renderDeliveryLogPanel();
     renderBadge();
     renderForwardOverrides();
     renderRetentionCounts();
@@ -4868,6 +4878,36 @@
     }
   }
 
+  /* Alert delivery log */
+  var DELIVERY_LOG_LIMIT = 200;
+
+  function recordDelivery(entry) {
+    if (!entry || !entry.channel) return;
+    if (!Array.isArray(state.deliveryLog)) state.deliveryLog = [];
+    state.deliveryLog.unshift({
+      id: uid(),
+      time: typeof entry.time === 'number' ? entry.time : Date.now(),
+      channel: entry.channel,
+      botId: entry.botId || null,
+      botName: entry.botName || '',
+      type: entry.type || 'alert',
+      title: entry.title || '',
+      message: entry.message || '',
+      destination: entry.destination || '',
+      ok: entry.ok !== false,
+      detail: entry.detail || ''
+    });
+    if (state.deliveryLog.length > DELIVERY_LOG_LIMIT) state.deliveryLog.length = DELIVERY_LOG_LIMIT;
+  }
+
+  function channelLabel(channel) {
+    if (channel === 'toast') return 'In-page toast';
+    if (channel === 'system') return 'System notification';
+    if (channel === 'webhook') return 'Webhook';
+    if (channel === 'sound') return 'Sound';
+    return channel || 'Unknown';
+  }
+
   function notifyAlert(bot, type, title, message) {
     var toast = { id: uid(), type: type, title: title, message: message, botId: bot.id, time: Date.now() };
     if (!Array.isArray(state.alertHistory)) state.alertHistory = [];
@@ -4887,16 +4927,65 @@
     if (alertToasts.length > 4) alertToasts.length = 4;
     renderToasts();
     setTimeout(function () { dismissToast(toast.id); }, 6000);
+    recordDelivery({
+      channel: 'toast',
+      botId: bot ? bot.id : null,
+      botName: bot ? bot.name : '',
+      type: type,
+      title: title,
+      message: message,
+      destination: 'On this page',
+      ok: true,
+      detail: 'Shown for 6 seconds'
+    });
     if ('Notification' in window && Notification.permission === 'granted') {
       try {
         var n = new Notification(title, { body: message, tag: 'bot-' + bot.id + '-' + type });
         n.onclick = function () { window.focus(); n.close(); };
+        recordDelivery({
+          channel: 'system',
+          botId: bot ? bot.id : null,
+          botName: bot ? bot.name : '',
+          type: type,
+          title: title,
+          message: message,
+          destination: 'This device',
+          ok: true,
+          detail: 'System notification shown'
+        });
       } catch (e) {
         // System notifications are best-effort; in-page alerts always show.
+        recordDelivery({
+          channel: 'system',
+          botId: bot ? bot.id : null,
+          botName: bot ? bot.name : '',
+          type: type,
+          title: title,
+          message: message,
+          destination: 'This device',
+          ok: false,
+          detail: 'Could not show a system notification'
+        });
       }
+    } else if ('Notification' in window) {
+      recordDelivery({
+        channel: 'system',
+        botId: bot ? bot.id : null,
+        botName: bot ? bot.name : '',
+        type: type,
+        title: title,
+        message: message,
+        destination: 'This device',
+        ok: false,
+        detail: Notification.permission === 'denied'
+          ? 'Notifications are blocked for this site'
+          : 'Notification permission not granted'
+      });
     }
     forwardAlert(bot, type, title, message);
     if (type === 'down' || type === 'recover') playAlertSound(type);
+    saveState();
+    if (deliveryLogView.open) renderDeliveryLog();
   }
 
   /* Alert webhook forwarding */
@@ -5034,6 +5123,7 @@
     entry._retrying = false;
     if (status.ok) {
       var succeededAttempts = (entry.attempts || 0) + 1;
+      var retryPayload = entry.payload || {};
       removeQueueEntry(entry.id);
       forwardView.lastStatus = {
         ok: true,
@@ -5041,6 +5131,17 @@
         time: Date.now()
       };
       renderForwardStatus();
+      recordDelivery({
+        channel: 'webhook',
+        botName: retryPayload.bot || '',
+        type: retryPayload.type || 'alert',
+        title: retryPayload.title || 'Queued alert',
+        message: retryPayload.message || '',
+        destination: entry.url,
+        ok: true,
+        detail: 'Retry succeeded (' + status.text + ')'
+      });
+      if (deliveryLogView.open) renderDeliveryLog();
     } else {
       entry.attempts = (entry.attempts || 0) + 1;
       entry.lastError = status.text;
@@ -5054,6 +5155,18 @@
       }
       forwardView.lastStatus = status;
       renderForwardStatus();
+      var failedPayload = entry.payload || {};
+      recordDelivery({
+        channel: 'webhook',
+        botName: failedPayload.bot || '',
+        type: failedPayload.type || 'alert',
+        title: failedPayload.title || 'Queued alert',
+        message: failedPayload.message || '',
+        destination: entry.url,
+        ok: false,
+        detail: 'Retry attempt ' + entry.attempts + ': ' + status.text
+      });
+      if (deliveryLogView.open) renderDeliveryLog();
     }
     saveState();
     renderForwardQueue();
@@ -5136,6 +5249,19 @@
     postAlertWebhook(url, payload).then(function (status) {
       forwardView.lastStatus = status;
       renderForwardStatus();
+      recordDelivery({
+        channel: 'webhook',
+        botId: bot ? bot.id : null,
+        botName: bot ? bot.name : '',
+        type: type,
+        title: title,
+        message: message,
+        destination: url,
+        ok: !!status.ok,
+        detail: status.text
+      });
+      saveState();
+      if (deliveryLogView.open) renderDeliveryLog();
       if (!status.ok) queueDelivery(url, payload, status.text);
     });
   }
@@ -5179,6 +5305,17 @@
     });
     forwardView.lastStatus = status;
     renderForwardStatus();
+    recordDelivery({
+      channel: 'webhook',
+      type: 'test',
+      title: 'Test alert',
+      message: 'This is a test alert from Bot Diagnostics.',
+      destination: url,
+      ok: !!status.ok,
+      detail: status.text
+    });
+    saveState();
+    if (deliveryLogView.open) renderDeliveryLog();
     forwardView.sending = false;
     els.forwardTest.disabled = false;
     els.forwardTest.textContent = 'Send test alert';
@@ -5582,6 +5719,11 @@
             return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
           }).slice(0, 20)
         : [],
+      deliveryLog: Array.isArray(data.deliveryLog)
+        ? data.deliveryLog.filter(function (entry) {
+            return entry && typeof entry.channel === 'string' && typeof entry.title === 'string';
+          }).slice(0, DELIVERY_LOG_LIMIT)
+        : [],
       logFilters: Array.isArray(data.logFilters)
         ? data.logFilters.filter(function (f) {
             return f && typeof f.name === 'string';
@@ -5654,6 +5796,7 @@
       digestFrequency: state.digestFrequency,
       digestLastSent: state.digestLastSent,
       webhookQueue: state.webhookQueue,
+      deliveryLog: state.deliveryLog,
       webhookTemplates: state.webhookTemplates,
       logFilters: state.logFilters,
       theme: state.theme,
@@ -6582,6 +6725,178 @@
       '</div>';
 
     document.body.classList.add('alertlog-open');
+  }
+
+  /* Alert delivery log */
+  var deliveryLogView = { open: false, bot: 'all', channel: 'all', result: 'all' };
+
+  function deliveryLogEntries() {
+    var log = Array.isArray(state.deliveryLog) ? state.deliveryLog : [];
+    return log.filter(function (entry) {
+      if (deliveryLogView.bot !== 'all' && entry.botName !== deliveryLogView.bot) return false;
+      if (deliveryLogView.channel !== 'all' && entry.channel !== deliveryLogView.channel) return false;
+      if (deliveryLogView.result === 'ok' && entry.ok === false) return false;
+      if (deliveryLogView.result === 'fail' && entry.ok !== false) return false;
+      return true;
+    });
+  }
+
+  function deliveryLogBotNames() {
+    var names = [];
+    (state.deliveryLog || []).forEach(function (entry) {
+      if (entry.botName && names.indexOf(entry.botName) === -1) names.push(entry.botName);
+    });
+    names.sort(function (a, b) { return a.localeCompare(b, undefined, { sensitivity: 'base' }); });
+    return names;
+  }
+
+  function deliveryFailureCounts(log) {
+    var counts = {};
+    var channels = ['toast', 'system', 'webhook'];
+    channels.forEach(function (channel) {
+      counts[channel] = { ok: 0, fail: 0 };
+    });
+    (log || []).forEach(function (entry) {
+      var bucket = counts[entry.channel];
+      if (!bucket) bucket = counts[entry.channel] = { ok: 0, fail: 0 };
+      if (entry.ok === false) bucket.fail++;
+      else bucket.ok++;
+    });
+    return counts;
+  }
+
+  function deliveryEntryHtml(entry) {
+    return (
+      '<div class="delivery-entry' + (entry.ok === false ? ' fail' : ' ok') + '">' +
+        '<span class="delivery-channel delivery-channel-' + esc(entry.channel) + '">' + esc(channelLabel(entry.channel)) + '</span>' +
+        '<div class="delivery-entry-body">' +
+          '<div class="delivery-entry-title">' + esc(entry.title || '(no title)') + '</div>' +
+          '<div class="delivery-entry-meta">' +
+            (entry.botName ? esc(entry.botName) + ' · ' : '') +
+            esc(alertTypeLabel(entry.type)) +
+            ' · ' + esc(formatClock(entry.time)) +
+          '</div>' +
+          (entry.destination ? '<div class="delivery-entry-dest">To: ' + esc(entry.destination) + '</div>' : '') +
+          (entry.message ? '<div class="delivery-entry-message">' + esc(entry.message) + '</div>' : '') +
+          '<div class="delivery-entry-result ' + (entry.ok === false ? 'fail' : 'ok') + '">' +
+            (entry.ok === false ? 'Failed' : 'Delivered') + (entry.detail ? ' — ' + esc(entry.detail) : '') +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderDeliveryLogPanel() {
+    if (!els.deliveryLogSummary || !els.deliveryLogRecent) return;
+    var log = Array.isArray(state.deliveryLog) ? state.deliveryLog : [];
+    var counts = deliveryFailureCounts(log);
+    var parts = ['toast', 'system', 'webhook'].map(function (channel) {
+      var c = counts[channel];
+      return '<span class="delivery-count' + (c.fail ? ' has-fail' : '') + '">' +
+        esc(channelLabel(channel)) + ': ' + c.ok + ' ok' +
+        (c.fail ? ', ' + c.fail + ' failed' : '') +
+      '</span>';
+    });
+    els.deliveryLogSummary.innerHTML = log.length
+      ? parts.join('') + '<span class="delivery-last">Last ' + timeAgo(log[0].time) + '</span>'
+      : '<span class="delivery-count">No deliveries yet.</span>';
+    els.deliveryLogRecent.innerHTML = log.slice(0, 5).map(deliveryEntryHtml).join('');
+  }
+
+  function renderDeliveryLog() {
+    renderDeliveryLogPanel();
+    if (!deliveryLogView.open) return;
+    var all = Array.isArray(state.deliveryLog) ? state.deliveryLog : [];
+    var entries = deliveryLogEntries();
+    var counts = deliveryFailureCounts(all);
+    var botNames = deliveryLogBotNames();
+
+    var botOptions = '<option value="all">All bots</option>' + botNames.map(function (name) {
+      return '<option value="' + esc(name) + '"' + (deliveryLogView.bot === name ? ' selected' : '') + '>' + esc(name) + '</option>';
+    }).join('');
+    var channelOptions = ['all', 'toast', 'system', 'webhook'].map(function (channel) {
+      return '<option value="' + channel + '"' + (deliveryLogView.channel === channel ? ' selected' : '') + '>' +
+        (channel === 'all' ? 'All channels' : channelLabel(channel)) + '</option>';
+    }).join('');
+    var resultOptions = [
+      { value: 'all', label: 'Any result' },
+      { value: 'ok', label: 'Delivered only' },
+      { value: 'fail', label: 'Failed only' }
+    ].map(function (opt) {
+      return '<option value="' + opt.value + '"' + (deliveryLogView.result === opt.value ? ' selected' : '') + '>' + opt.label + '</option>';
+    }).join('');
+
+    var summaryChips = ['toast', 'system', 'webhook'].map(function (channel) {
+      var c = counts[channel] || { ok: 0, fail: 0 };
+      return '<span class="delivery-count' + (c.fail ? ' has-fail' : '') + '">' +
+        esc(channelLabel(channel)) + ' ' + c.ok + ' ok' + (c.fail ? ' / ' + c.fail + ' failed' : '') +
+      '</span>';
+    }).join('');
+
+    var listHtml = entries.length
+      ? '<div class="delivery-log-list">' + entries.map(deliveryEntryHtml).join('') + '</div>'
+      : '<div class="empty">' + (all.length
+          ? 'No deliveries match these filters.'
+          : 'No alert deliveries recorded yet. Deliveries appear here when an alert fires or a webhook is sent.') + '</div>';
+
+    els.deliveryLogRoot.innerHTML =
+      '<div class="alert-log-screen delivery-log-screen">' +
+        '<header class="alert-log-header">' +
+          '<button class="detail-back" data-action="close-delivery-log" aria-label="Back">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
+          '</button>' +
+          '<div class="alert-log-title">Alert delivery log</div>' +
+          '<button class="ghost" data-action="clear-delivery-log" type="button">Clear</button>' +
+        '</header>' +
+        '<div class="alert-log-body">' +
+          '<div class="delivery-counts">' + summaryChips + '</div>' +
+          '<div class="delivery-filters">' +
+            '<select id="delivery-filter-bot" aria-label="Filter by bot">' + botOptions + '</select>' +
+            '<select id="delivery-filter-channel" aria-label="Filter by channel">' + channelOptions + '</select>' +
+            '<select id="delivery-filter-result" aria-label="Filter by result">' + resultOptions + '</select>' +
+          '</div>' +
+          '<div class="delivery-filtered-count">' + entries.length + ' of ' + all.length + ' deliveries</div>' +
+          listHtml +
+        '</div>' +
+      '</div>';
+    document.body.classList.add('deliverylog-open');
+  }
+
+  function openDeliveryLog() {
+    deliveryLogView.open = true;
+    renderDeliveryLog();
+  }
+
+  function closeDeliveryLog() {
+    deliveryLogView.open = false;
+    if (els.deliveryLogRoot) els.deliveryLogRoot.innerHTML = '';
+    document.body.classList.remove('deliverylog-open');
+  }
+
+  function initDeliveryLog() {
+    if (els.btnDeliveryLog) els.btnDeliveryLog.addEventListener('click', openDeliveryLog);
+    renderDeliveryLogPanel();
+    if (!els.deliveryLogRoot) return;
+    els.deliveryLogRoot.addEventListener('click', function (e) {
+      var target = e.target.closest('[data-action]');
+      if (!target) return;
+      var action = target.getAttribute('data-action');
+      if (action === 'close-delivery-log') {
+        closeDeliveryLog();
+      } else if (action === 'clear-delivery-log') {
+        state.deliveryLog = [];
+        saveState();
+        renderDeliveryLog();
+      }
+    });
+    els.deliveryLogRoot.addEventListener('change', function (e) {
+      var id = e.target && e.target.id;
+      if (id === 'delivery-filter-bot') deliveryLogView.bot = e.target.value || 'all';
+      else if (id === 'delivery-filter-channel') deliveryLogView.channel = e.target.value || 'all';
+      else if (id === 'delivery-filter-result') deliveryLogView.result = e.target.value || 'all';
+      else return;
+      renderDeliveryLog();
+    });
   }
 
   function initAlertLog() {
@@ -7676,6 +7991,10 @@
       closeShareScreen();
       return true;
     }
+    if (deliveryLogView.open) {
+      closeDeliveryLog();
+      return true;
+    }
     return false;
   }
 
@@ -7907,6 +8226,7 @@
   initBulkActions();
   initBotSearch();
   initAlertLog();
+  initDeliveryLog();
   initWall();
   initShareScreen();
   initBadge();

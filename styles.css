@@ -2526,6 +2526,128 @@ body.alertlog-open {
   color: var(--accent-text);
 }
 
+/* Alert delivery log */
+body.deliverylog-open {
+  overflow: hidden;
+}
+
+.delivery-counts,
+.delivery-log-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 11px;
+}
+
+.delivery-count {
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.delivery-count.has-fail {
+  background: var(--offline-soft);
+  border-color: var(--offline);
+  color: var(--offline);
+}
+
+.delivery-last {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.delivery-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.delivery-filters select {
+  flex: 1;
+  min-width: 120px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.delivery-filtered-count {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.delivery-log-list,
+.delivery-log-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.delivery-entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.delivery-entry.fail {
+  border-color: var(--offline);
+  background: var(--offline-soft);
+}
+
+.delivery-channel {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.delivery-entry-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.delivery-entry-title {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.delivery-entry-meta,
+.delivery-entry-dest,
+.delivery-entry-message,
+.delivery-entry-result {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.delivery-entry-result.ok { color: var(--online); font-weight: 600; }
+.delivery-entry-result.fail { color: var(--offline); font-weight: 600; }
+
+.delivery-log-panel .delivery-log-recent {
+  margin-top: 10px;
+}
+
 .alert-log-list {
   display: flex;
   flex-direction: column;
