@@ -45,6 +45,7 @@
     badgeCopyMd: document.getElementById('badge-copy-md'),
     badgeCopyLink: document.getElementById('badge-copy-link'),
     badgeFeedback: document.getElementById('badge-feedback'),
+    themeSelect: document.getElementById('theme-select'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -81,6 +82,7 @@
 
   var state = loadState();
   var autoTimer = null;
+  applyTheme();
 
   function uid() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -146,6 +148,7 @@
       digestFrequency: 'daily',
       digestLastSent: 0,
       webhookQueue: [],
+      theme: 'system',
       autoCheck: true
     };
   }
@@ -181,6 +184,7 @@
       parsed.webhookQueue = parsed.webhookQueue.filter(function (entry) {
         return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
       }).slice(0, 20);
+      if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -3264,6 +3268,7 @@
             return entry && typeof entry.url === 'string' && entry.payload && typeof entry.payload === 'object';
           }).slice(0, 20)
         : [],
+      theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -3291,6 +3296,7 @@
       digestFrequency: state.digestFrequency,
       digestLastSent: state.digestLastSent,
       webhookQueue: state.webhookQueue,
+      theme: state.theme,
       autoCheck: state.autoCheck
     };
     try {
@@ -3355,6 +3361,8 @@
       closeReport();
       closeAlertLog();
       closeWall();
+      applyTheme();
+      if (els.themeSelect) els.themeSelect.value = state.theme;
       forwardView.lastStatus = null;
       renderForwardStatus();
       renderForwardQueue();
@@ -4072,6 +4080,36 @@
     }
   }
 
+  /* Theme */
+  function resolvedTheme() {
+    if (state.theme === 'light' || state.theme === 'dark') return state.theme;
+    if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+    return 'light';
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', resolvedTheme());
+  }
+
+  function initTheme() {
+    if (!els.themeSelect) return;
+    els.themeSelect.value = state.theme === 'light' || state.theme === 'dark' ? state.theme : 'system';
+    els.themeSelect.addEventListener('change', function () {
+      var value = els.themeSelect.value;
+      state.theme = value === 'light' || value === 'dark' ? value : 'system';
+      saveState();
+      applyTheme();
+    });
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onSystemChange = function () {
+        if (state.theme === 'system') applyTheme();
+      };
+      if (mq.addEventListener) mq.addEventListener('change', onSystemChange);
+      else if (mq.addListener) mq.addListener(onSystemChange);
+    }
+  }
+
   function initBadge() {
     if (!els.badgeBot) return;
     els.badgeBot.addEventListener('change', function () {
@@ -4132,6 +4170,7 @@
   initAlertLog();
   initWall();
   initBadge();
+  initTheme();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
