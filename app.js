@@ -60,6 +60,7 @@
     passcodeFeedback: document.getElementById('passcode-feedback'),
     lockRoot: document.getElementById('lock-root'),
     btnSearch: document.getElementById('btn-search'),
+    btnShortcuts: document.getElementById('btn-shortcuts'),
     searchRoot: document.getElementById('search-root'),
     prettyJsonCmd: document.getElementById('pretty-json-cmd'),
     prettyJsonWebhook: document.getElementById('pretty-json-webhook'),
@@ -5366,6 +5367,103 @@
     }
   }
 
+  /* Keyboard shortcuts */
+  function openShortcutsHelp() {
+    var shortcuts = [
+      ['/', 'Open global search'],
+      ['Esc', 'Close the topmost screen, modal, or search'],
+      ['1  /  2  /  3', 'Switch Logs / Tests / Events in the bot detail screen'],
+      ['?', 'Show this shortcut list']
+    ];
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<div class="modal" role="dialog" aria-label="Keyboard shortcuts">' +
+          '<h3>Keyboard shortcuts</h3>' +
+          '<ul class="shortcut-list">' +
+            shortcuts.map(function (s) {
+              return '<li><span class="shortcut-key">' + esc(s[0]) + '</span><span>' + esc(s[1]) + '</span></li>';
+            }).join('') +
+          '</ul>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="primary" data-action="close-modal">Close</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    var tag = (el.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    return !!el.isContentEditable;
+  }
+
+  function closeTopmostOverlay() {
+    while (els.modalRoot && els.modalRoot.innerHTML) {
+      closeModal();
+    }
+    if (searchView.open) {
+      closeSearch();
+      return true;
+    }
+    if (detailView.botId) {
+      detailView.botId = null;
+      renderDetail();
+      return true;
+    }
+    if (alertLogView.open) {
+      closeAlertLog();
+      return true;
+    }
+    if (wallView.open) {
+      closeWall();
+      return true;
+    }
+    if (reportView.open) {
+      closeReport();
+      return true;
+    }
+    return false;
+  }
+
+  function initKeyboardShortcuts() {
+    if (els.btnShortcuts) {
+      els.btnShortcuts.addEventListener('click', openShortcutsHelp);
+    }
+    document.addEventListener('keydown', function (e) {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      var key = e.key;
+      if (key === 'Escape') {
+        if (closeTopmostOverlay()) {
+          e.preventDefault();
+        }
+        return;
+      }
+      if (isLocked()) return;
+      var typing = isTypingTarget(e.target);
+      if (key === '/' && !typing) {
+        if (searchView.open) return;
+        e.preventDefault();
+        openSearch();
+        return;
+      }
+      if (key === '?' && !typing) {
+        e.preventDefault();
+        openShortcutsHelp();
+        return;
+      }
+      if (!typing && detailView.botId && (key === '1' || key === '2' || key === '3')) {
+        var tabs = { '1': 'logs', '2': 'tests', '3': 'events' };
+        var next = tabs[key];
+        if (next && next !== detailView.tab) {
+          detailView.tab = next;
+          renderDetail();
+        }
+        e.preventDefault();
+      }
+    });
+  }
+
   function initPasscode() {
     if (els.lockRoot) {
       els.lockRoot.addEventListener('click', function (e) {
@@ -5513,6 +5611,7 @@
   initRetention();
   initPasscode();
   initSearch();
+  initKeyboardShortcuts();
   initPrettyJson();
   initCollapsiblePanels();
   applyRetention();
