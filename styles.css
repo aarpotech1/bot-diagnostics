@@ -2003,6 +2003,31 @@ body.report-open {
   min-width: 0;
 }
 
+.check-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 8px;
+}
+
+.check-sq {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.check-sq.ok { background: var(--online); }
+.check-sq.fail { background: var(--offline); }
+
+.check-strip-label {
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: 4px;
+  font-weight: 600;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

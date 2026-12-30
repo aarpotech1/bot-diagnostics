@@ -85,6 +85,7 @@
       lastOk: null,
       onlineSince: null,
       latencyHistory: [],
+      checkResults: [],
       intervalSec: 30,
       latencyThresholdMs: 300,
       missedHeartbeats: 2,
@@ -145,6 +146,10 @@
         if (typeof bot.muted !== 'boolean') bot.muted = false;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
         if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
+        if (!Array.isArray(bot.checkResults)) bot.checkResults = [];
+        bot.checkResults = bot.checkResults.filter(function (r) {
+          return r && typeof r.ok === 'boolean';
+        }).slice(-20);
         if (bot.checkMethod !== 'GET' && bot.checkMethod !== 'HEAD' && bot.checkMethod !== 'POST') bot.checkMethod = 'GET';
         if (typeof bot.checkHeaders !== 'string') bot.checkHeaders = '';
         if (typeof bot.expectedStatus !== 'number' || bot.expectedStatus < 100 || bot.expectedStatus > 599) bot.expectedStatus = 200;
@@ -248,6 +253,11 @@
   function applyResult(bot, result) {
     var prev = bot.status;
     bot.lastCheck = Date.now();
+    if (!Array.isArray(bot.checkResults)) bot.checkResults = [];
+    bot.checkResults.push({ t: Date.now(), ok: !!result.ok });
+    if (bot.checkResults.length > 20) {
+      bot.checkResults.splice(0, bot.checkResults.length - 20);
+    }
     if (result.ok) {
       bot.status = 'online';
       bot.latency = result.latency;
@@ -478,6 +488,22 @@
     if (els.bulkUnmute) els.bulkUnmute.disabled = selectedCount === 0;
   }
 
+  function renderCheckStrip(bot) {
+    var results = Array.isArray(bot.checkResults) ? bot.checkResults.slice(-20) : [];
+    if (!results.length) {
+      return '<div class="check-strip"><span class="check-strip-label">No checks yet</span></div>';
+    }
+    var passed = 0;
+    var squares = results.map(function (r) {
+      if (r.ok) passed++;
+      return '<span class="check-sq ' + (r.ok ? 'ok' : 'fail') + '" title="' + (r.ok ? 'Passed' : 'Failed') + '"></span>';
+    }).join('');
+    return '<div class="check-strip" title="Last ' + results.length + ' checks">' +
+      squares +
+      '<span class="check-strip-label">' + passed + '/' + results.length + ' passed</span>' +
+    '</div>';
+  }
+
   function renderBots() {
     Object.keys(selectedBots).forEach(function (id) {
       if (!findBot(id)) delete selectedBots[id];
@@ -528,6 +554,7 @@
             '<div class="metric"><span class="metric-label">Uptime</span><span class="metric-value">' + uptime + '</span></div>' +
             '<div class="metric"><span class="metric-label">Last heartbeat</span><span class="metric-value">' + timeAgo(bot.lastCheck) + '</span></div>' +
           '</div>' +
+          renderCheckStrip(bot) +
           alertLine +
           errorLine +
           '<div class="bot-actions">' +
@@ -916,6 +943,7 @@
           lastOk: null,
           onlineSince: null,
           latencyHistory: [],
+          checkResults: [],
           intervalSec: intervalSec,
           latencyThresholdMs: latencyThresholdMs,
           missedHeartbeats: missedHeartbeats,
@@ -2293,6 +2321,7 @@
               '<div class="metric"><span class="metric-label">Uptime</span><span class="metric-value">' + uptime + '</span></div>' +
               '<div class="metric"><span class="metric-label">Last heartbeat</span><span class="metric-value">' + timeAgo(bot.lastCheck) + '</span></div>' +
             '</div>' +
+            renderCheckStrip(bot) +
             renderLatencyChart(bot) +
             alertHtml +
             '<div class="detail-settings">' +
@@ -2596,6 +2625,11 @@
         ? bot.latencyHistory.filter(function (p) {
             return p && typeof p.ms === 'number' && typeof p.t === 'number';
           }).slice(-60)
+        : [],
+      checkResults: Array.isArray(bot.checkResults)
+        ? bot.checkResults.filter(function (r) {
+            return r && typeof r.ok === 'boolean';
+          }).slice(-20)
         : [],
       intervalSec: typeof bot.intervalSec === 'number' && bot.intervalSec >= 5 ? bot.intervalSec : 30,
       latencyThresholdMs: typeof bot.latencyThresholdMs === 'number' && bot.latencyThresholdMs >= 1 ? bot.latencyThresholdMs : 300,
