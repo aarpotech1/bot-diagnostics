@@ -26,6 +26,7 @@
     cmdClear: document.getElementById('cmd-clear'),
     cmdPresets: document.getElementById('cmd-presets'),
     cmdSavePreset: document.getElementById('cmd-save-preset'),
+    incidentFilter: document.getElementById('incident-filter'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -122,6 +123,7 @@
       parsed.incidents.forEach(function (inc) {
         if (inc && typeof inc.note !== 'string') inc.note = '';
         if (inc && typeof inc.resolution !== 'string') inc.resolution = '';
+        if (inc && inc.severity !== 'low' && inc.severity !== 'high') inc.severity = 'medium';
       });
       if (!Array.isArray(parsed.webhookEvents)) parsed.webhookEvents = [];
       if (!Array.isArray(parsed.presets)) parsed.presets = [];
@@ -220,7 +222,10 @@
       botId: bot.id,
       botName: bot.name,
       startedAt: Date.now(),
-      endedAt: null
+      endedAt: null,
+      note: '',
+      resolution: '',
+      severity: 'medium'
     });
     if (state.incidents.length > 100) state.incidents.length = 100;
   }
@@ -519,13 +524,28 @@
     }).join('');
   }
 
+  var incidentSeverityFilter = 'all';
+
+  function incidentSeverity(inc) {
+    return inc && (inc.severity === 'low' || inc.severity === 'high') ? inc.severity : 'medium';
+  }
+
   function renderIncidents() {
+    if (els.incidentFilter) els.incidentFilter.value = incidentSeverityFilter;
     if (!state.incidents.length) {
       els.incidents.innerHTML = '<div class="empty">No incidents recorded. Downtime will appear here as an incident timeline.</div>';
       return;
     }
-    els.incidents.innerHTML = state.incidents.slice(0, 50).map(function (inc) {
+    var visible = state.incidents.filter(function (inc) {
+      return incidentSeverityFilter === 'all' || incidentSeverity(inc) === incidentSeverityFilter;
+    });
+    if (!visible.length) {
+      els.incidents.innerHTML = '<div class="empty">No ' + esc(incidentSeverityFilter) + ' severity incidents.</div>';
+      return;
+    }
+    els.incidents.innerHTML = visible.slice(0, 50).map(function (inc) {
       var ongoing = inc.endedAt === null;
+      var severity = incidentSeverity(inc);
       var duration = ongoing
         ? formatDuration(Date.now() - inc.startedAt)
         : formatDuration(inc.endedAt - inc.startedAt);
@@ -548,7 +568,10 @@
         '<div class="incident-item' + (ongoing ? ' ongoing' : '') + '">' +
           '<span class="dot ' + (ongoing ? 'offline' : 'online') + '" style="box-shadow:none"></span>' +
           '<div class="incident-body">' +
-            '<div class="incident-title">' + esc(inc.botName) + (ongoing ? ' is down' : ' recovered') + '</div>' +
+            '<div class="incident-head">' +
+              '<div class="incident-title">' + esc(inc.botName) + (ongoing ? ' is down' : ' recovered') + '</div>' +
+              '<span class="severity-badge ' + severity + '">' + severity + '</span>' +
+            '</div>' +
             '<div class="incident-meta">' + meta + '</div>' +
             noteHtml +
           '</div>' +
@@ -888,6 +911,14 @@
             (inc.endedAt === null ? ' · ongoing' : ' · ended ' + formatClock(inc.endedAt)) +
           '</p>' +
           '<div class="field">' +
+            '<label for="f-inc-severity">Severity</label>' +
+            '<select id="f-inc-severity" name="severity">' +
+              '<option value="low"' + (incidentSeverity(inc) === 'low' ? ' selected' : '') + '>Low</option>' +
+              '<option value="medium"' + (incidentSeverity(inc) === 'medium' ? ' selected' : '') + '>Medium</option>' +
+              '<option value="high"' + (incidentSeverity(inc) === 'high' ? ' selected' : '') + '>High</option>' +
+            '</select>' +
+          '</div>' +
+          '<div class="field">' +
             '<label for="f-inc-note">Note</label>' +
             '<textarea id="f-inc-note" name="note" placeholder="What happened or what to check">' + esc(inc.note || '') + '</textarea>' +
           '</div>' +
@@ -906,6 +937,10 @@
       e.preventDefault();
       var noteEl = document.getElementById('f-inc-note');
       var resEl = document.getElementById('f-inc-resolution');
+      var sevEl = document.getElementById('f-inc-severity');
+      var severity = sevEl ? sevEl.value : 'medium';
+      if (severity !== 'low' && severity !== 'medium' && severity !== 'high') severity = 'medium';
+      inc.severity = severity;
       inc.note = noteEl ? noteEl.value.trim() : '';
       inc.resolution = resEl ? resEl.value.trim() : '';
       saveState();
@@ -2794,6 +2829,15 @@
     });
   }
 
+  function initIncidentFilter() {
+    if (els.incidentFilter) {
+      els.incidentFilter.addEventListener('change', function () {
+        incidentSeverityFilter = els.incidentFilter.value || 'all';
+        renderIncidents();
+      });
+    }
+  }
+
   render();
   initLogs();
   initCommandTester();
@@ -2804,6 +2848,7 @@
   initBackup();
   initReport();
   initOverview();
+  initIncidentFilter();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();

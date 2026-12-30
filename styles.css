@@ -1885,6 +1885,58 @@ body.report-open {
   background: var(--panel-2);
 }
 
+.severity-filter {
+  max-width: 140px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.incident-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.incident-head .incident-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.severity-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  flex: none;
+}
+
+.severity-badge.low {
+  background: var(--unknown-soft);
+  color: var(--unknown);
+}
+
+.severity-badge.medium {
+  background: rgba(245, 158, 11, 0.18);
+  color: #b45309;
+}
+
+.severity-badge.high {
+  background: var(--offline-soft);
+  color: var(--offline);
+}
+
+@media (prefers-color-scheme: dark) {
+  .severity-badge.medium { color: #fbbf24; }
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
