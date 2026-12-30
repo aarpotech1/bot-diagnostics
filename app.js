@@ -43,6 +43,7 @@
     botSearchClear: document.getElementById('bot-search-clear'),
     csvImport: document.getElementById('csv-import'),
     csvFeedback: document.getElementById('csv-feedback'),
+    exportBotsCsv: document.getElementById('export-bots-csv'),
     badgeBot: document.getElementById('badge-bot'),
     badgePreview: document.getElementById('badge-preview'),
     badgeMarkdown: document.getElementById('badge-markdown'),
@@ -4027,7 +4028,8 @@
       environment: findCol(['environment', 'env']),
       interval: findCol(['interval', 'intervalsec', 'intervalseconds', 'checkinterval', 'checkevery', 'checkeverysec']),
       latency: findCol(['latency', 'latencylimit', 'latencylimitms', 'latencythreshold', 'latencythresholdms']),
-      missed: findCol(['missed', 'missedbeats', 'missedheartbeats'])
+      missed: findCol(['missed', 'missedbeats', 'missedheartbeats']),
+      owner: findCol(['owner', 'contact'])
     };
     if (cols.name === -1) {
       showCsvFeedback('Import failed: the CSV needs a "name" column.', 'error');
@@ -4090,7 +4092,7 @@
         commandUrl: '',
         eventsUrl: '',
         environment: environment,
-        owner: '',
+        owner: cell(row, cols.owner),
         alertWebhookUrl: '',
         token: '',
         simulated: !endpoint,
@@ -4126,6 +4128,48 @@
       parts.push('Skipped ' + skipped.length + (skipped.length === 1 ? ' row' : ' rows') + ': ' + skipped.join(', ') + '.');
     }
     showCsvFeedback(parts.join(' '), imported ? 'ok' : 'error');
+  }
+
+  function exportBotsCsvFile() {
+    if (!state.bots.length) {
+      showCsvFeedback('No bots to export.', 'error');
+      return;
+    }
+    var rows = [['name', 'endpoint', 'environment', 'owner', 'interval', 'latency', 'missed']];
+    state.bots.forEach(function (bot) {
+      rows.push([
+        bot.name || '',
+        bot.simulated ? '' : buildCheckUrl(bot),
+        bot.environment || '',
+        bot.owner || '',
+        bot.intervalSec || 30,
+        bot.latencyThresholdMs || 300,
+        bot.missedHeartbeats || 2
+      ]);
+    });
+    var csv = '\uFEFF' + rows.map(function (row) {
+      return row.map(csvEscape).join(',');
+    }).join('\r\n') + '\r\n';
+    try {
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var d = new Date();
+      var stamp = d.getFullYear() + '-' +
+        String(d.getMonth() + 1).padStart(2, '0') + '-' +
+        String(d.getDate()).padStart(2, '0');
+      var filename = 'bots-' + stamp + '.csv';
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      var count = state.bots.length;
+      showCsvFeedback('Exported ' + count + (count === 1 ? ' bot' : ' bots') + ' to ' + filename + '.', 'ok');
+    } catch (e) {
+      showCsvFeedback('Could not export bots.', 'error');
+    }
   }
 
   function handleCsvImportFile(file) {
@@ -4410,6 +4454,9 @@
         handleCsvImportFile(file);
         els.csvImport.value = '';
       });
+    }
+    if (els.exportBotsCsv) {
+      els.exportBotsCsv.addEventListener('click', exportBotsCsvFile);
     }
   }
 
