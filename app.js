@@ -148,7 +148,8 @@
       expectedStatus: 200,
       retryCount: 2,
       maintenanceStart: '',
-      maintenanceEnd: ''
+      maintenanceEnd: '',
+      maintenanceDays: [0, 1, 2, 3, 4, 5, 6]
     };
   }
 
@@ -266,6 +267,10 @@
         if (typeof bot.alertWebhookUrl !== 'string') bot.alertWebhookUrl = '';
         if (typeof bot.maintenanceStart !== 'string') bot.maintenanceStart = '';
         if (typeof bot.maintenanceEnd !== 'string') bot.maintenanceEnd = '';
+        if (!Array.isArray(bot.maintenanceDays)) bot.maintenanceDays = [0, 1, 2, 3, 4, 5, 6];
+        bot.maintenanceDays = bot.maintenanceDays.filter(function (d) {
+          return typeof d === 'number' && d >= 0 && d <= 6;
+        });
       });
       return parsed;
     } catch (e) {
@@ -633,11 +638,14 @@
     return h * 60 + m;
   }
 
+  var MAINT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
   function isMaintenanceActive(bot) {
     var start = parseTimeMinutes(bot.maintenanceStart);
     var end = parseTimeMinutes(bot.maintenanceEnd);
     if (start === null || end === null || start === end) return false;
     var now = new Date();
+    if (Array.isArray(bot.maintenanceDays) && bot.maintenanceDays.indexOf(now.getDay()) === -1) return false;
     var mins = now.getHours() * 60 + now.getMinutes();
     if (start < end) return mins >= start && mins < end;
     return mins >= start || mins < end;
@@ -1110,6 +1118,19 @@
               '<input id="f-maint-end" name="maintenanceEnd" type="time" value="' + esc(b.maintenanceEnd || '') + '">' +
             '</div>' +
           '</div>' +
+          '<div class="field">' +
+            '<label>Maintenance days</label>' +
+            '<div class="maint-days" id="f-maint-days">' +
+              MAINT_DAYS.map(function (label, idx) {
+                var days = Array.isArray(b.maintenanceDays) ? b.maintenanceDays : [0, 1, 2, 3, 4, 5, 6];
+                var checked = days.indexOf(idx) !== -1;
+                return '<label class="maint-day-toggle' + (checked ? ' checked' : '') + '">' +
+                  '<input type="checkbox" value="' + idx + '"' + (checked ? ' checked' : '') + '>' +
+                  '<span>' + label + '</span>' +
+                '</label>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
           '<p class="hint">Alerts are suppressed during the maintenance window. Leave both times blank to disable it.</p>' +
           '<div class="field">' +
             '<label for="f-token">Bearer token (optional)</label>' +
@@ -1161,6 +1182,11 @@
         maintStart = '';
         maintEnd = '';
       }
+      var maintDays = [];
+      var maintDayEls = document.querySelectorAll('#f-maint-days input[type="checkbox"]');
+      for (var md = 0; md < maintDayEls.length; md++) {
+        if (maintDayEls[md].checked) maintDays.push(parseInt(maintDayEls[md].value, 10));
+      }
       if (!(intervalSec >= 5)) intervalSec = 30;
       if (!(latencyThresholdMs >= 1)) latencyThresholdMs = 300;
       if (!(missedHeartbeats >= 1)) missedHeartbeats = 2;
@@ -1188,6 +1214,7 @@
         bot.owner = owner;
         bot.maintenanceStart = maintStart;
         bot.maintenanceEnd = maintEnd;
+        bot.maintenanceDays = maintDays;
         if (endpoint !== bot.endpoint) {
           bot.endpoint = endpoint;
           bot.simulated = !endpoint;
@@ -1235,7 +1262,8 @@
           uptimeThreshold: uptimeThreshold,
           escalationMinutes: escalationMinutes,
           maintenanceStart: maintStart,
-          maintenanceEnd: maintEnd
+          maintenanceEnd: maintEnd,
+          maintenanceDays: maintDays
         });
       }
       saveState();
@@ -1260,8 +1288,17 @@
       if (el) el.addEventListener('input', updateUrlPreview);
     });
     updateUrlPreview();
-    var nameInput = document.getElementById('f-name');
-    if (nameInput) nameInput.focus();
+      var maintDaysEl = document.getElementById('f-maint-days');
+      if (maintDaysEl) {
+        maintDaysEl.addEventListener('change', function (e) {
+          var cb = e.target;
+          if (!cb || cb.type !== 'checkbox') return;
+          var label = cb.parentNode;
+          if (label) label.classList.toggle('checked', cb.checked);
+        });
+      }
+      var nameInput = document.getElementById('f-name');
+      if (nameInput) nameInput.focus();
   }
 
   function openIncidentNoteModal(inc) {
@@ -3790,7 +3827,10 @@
       expectedStatus: typeof bot.expectedStatus === 'number' && bot.expectedStatus >= 100 && bot.expectedStatus <= 599 ? bot.expectedStatus : 200,
       retryCount: typeof bot.retryCount === 'number' && bot.retryCount >= 0 && bot.retryCount <= 5 ? Math.floor(bot.retryCount) : 2,
       maintenanceStart: typeof bot.maintenanceStart === 'string' ? bot.maintenanceStart : '',
-      maintenanceEnd: typeof bot.maintenanceEnd === 'string' ? bot.maintenanceEnd : ''
+      maintenanceEnd: typeof bot.maintenanceEnd === 'string' ? bot.maintenanceEnd : '',
+      maintenanceDays: Array.isArray(bot.maintenanceDays)
+        ? bot.maintenanceDays.filter(function (d) { return typeof d === 'number' && d >= 0 && d <= 6; })
+        : [0, 1, 2, 3, 4, 5, 6]
     };
   }
 
