@@ -38,7 +38,9 @@
     toastRoot: document.getElementById('toast-root'),
     btnExport: document.getElementById('btn-export'),
     fileImport: document.getElementById('file-import'),
-    backupFeedback: document.getElementById('backup-feedback')
+    backupFeedback: document.getElementById('backup-feedback'),
+    reportRoot: document.getElementById('report-root'),
+    btnReport: document.getElementById('btn-report')
   };
 
   var state = loadState();
@@ -554,6 +556,7 @@
     renderWebhookBotOptions();
     renderWebhookList();
     renderDetail();
+    if (reportView.open) renderReport();
   }
 
   function openModal(bot) {
@@ -2190,6 +2193,7 @@
       webhookView.hint = '';
       webhookView.testResult = null;
       detailView.botId = null;
+      closeReport();
       render();
       renderWebhookTestResult();
       if (state.bots.length) selectLogBot(state.bots[0].id);
@@ -2211,6 +2215,125 @@
     });
   }
 
+  /* Printable status report */
+  var reportView = { open: false };
+
+  function openReport() {
+    reportView.open = true;
+    renderReport();
+  }
+
+  function closeReport() {
+    reportView.open = false;
+    els.reportRoot.innerHTML = '';
+    document.body.classList.remove('report-open');
+  }
+
+  function renderReport() {
+    if (!reportView.open) return;
+    var now = Date.now();
+    var online = 0;
+    var offline = 0;
+    var alertCount = 0;
+    var openIncidents = state.incidents.filter(function (inc) { return inc.endedAt === null; }).length;
+
+    var rows = state.bots.map(function (bot) {
+      var alerts = botAlerts(bot);
+      if (bot.status === 'online') online++;
+      else if (bot.status === 'offline') offline++;
+      alertCount += alerts.length;
+      var latency = typeof bot.latency === 'number' ? bot.latency + ' ms' : '—';
+      var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
+      var lastBeat = bot.lastCheck ? formatClock(bot.lastCheck) + ' (' + timeAgo(bot.lastCheck) + ')' : '—';
+      var alertText = alerts.length
+        ? alerts.map(function (a) { return esc(a.label); }).join('; ')
+        : 'None';
+      return (
+        '<tr>' +
+          '<td>' + esc(bot.name) + (bot.muted ? ' <span class="report-muted">(muted)</span>' : '') + '</td>' +
+          '<td><span class="report-status ' + bot.status + '">' + bot.status + '</span></td>' +
+          '<td>' + latency + '</td>' +
+          '<td>' + uptime + '</td>' +
+          '<td>' + lastBeat + '</td>' +
+          '<td>' + alertText + '</td>' +
+        '</tr>'
+      );
+    }).join('');
+
+    if (!rows) {
+      rows = '<tr><td colspan="6" class="report-empty">No bots configured.</td></tr>';
+    }
+
+    var incidentsHtml;
+    var recentIncidents = state.incidents.slice(0, 20);
+    if (!recentIncidents.length) {
+      incidentsHtml = '<div class="report-empty">No incidents recorded.</div>';
+    } else {
+      incidentsHtml = recentIncidents.map(function (inc) {
+        var ongoing = inc.endedAt === null;
+        var duration = ongoing
+          ? formatDuration(now - inc.startedAt)
+          : formatDuration(inc.endedAt - inc.startedAt);
+        var meta = ongoing
+          ? 'Ongoing for ' + duration + ' · started ' + formatClock(inc.startedAt)
+          : 'Resolved · ' + formatClock(inc.startedAt) + ' – ' + formatClock(inc.endedAt) + ' · ' + duration;
+        return (
+          '<div class="report-incident' + (ongoing ? ' ongoing' : '') + '">' +
+            '<span><strong>' + esc(inc.botName) + '</strong> ' + (ongoing ? 'is down' : 'recovered') + '</span>' +
+            '<span class="report-incident-meta">' + meta + '</span>' +
+          '</div>'
+        );
+      }).join('');
+    }
+
+    els.reportRoot.innerHTML =
+      '<div class="report-screen">' +
+        '<header class="report-header">' +
+          '<button class="detail-back" data-action="close-report" aria-label="Back">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
+          '</button>' +
+          '<div class="report-header-title">Fleet status report</div>' +
+          '<button class="primary" data-action="print-report" type="button">Print / Save PDF</button>' +
+        '</header>' +
+        '<div class="report-body">' +
+          '<div class="report-doc">' +
+            '<h1>Fleet status report</h1>' +
+            '<div class="report-generated">Generated ' + esc(new Date(now).toLocaleString()) + '</div>' +
+            '<div class="report-summary-line">' +
+              online + ' online · ' + offline + ' offline · ' + alertCount + ' open ' +
+              (alertCount === 1 ? 'alert' : 'alerts') + ' · ' + openIncidents + ' open ' +
+              (openIncidents === 1 ? 'incident' : 'incidents') +
+            '</div>' +
+            '<div class="report-section-title">Bots</div>' +
+            '<div class="report-table-wrap">' +
+              '<table class="report-table">' +
+                '<thead><tr><th>Bot</th><th>Status</th><th>Latency</th><th>Uptime</th><th>Last heartbeat</th><th>Open alerts</th></tr></thead>' +
+                '<tbody>' + rows + '</tbody>' +
+              '</table>' +
+            '</div>' +
+            '<div class="report-section-title">Recent incidents</div>' +
+            '<div class="report-incident-list">' + incidentsHtml + '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    document.body.classList.add('report-open');
+  }
+
+  function initReport() {
+    els.btnReport.addEventListener('click', openReport);
+    els.reportRoot.addEventListener('click', function (e) {
+      var target = e.target.closest('[data-action]');
+      if (!target) return;
+      var action = target.getAttribute('data-action');
+      if (action === 'close-report') {
+        closeReport();
+      } else if (action === 'print-report') {
+        window.print();
+      }
+    });
+  }
+
   render();
   initLogs();
   initCommandTester();
@@ -2218,6 +2341,7 @@
   initDetail();
   initNotifications();
   initBackup();
+  initReport();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
