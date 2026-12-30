@@ -297,6 +297,8 @@
         if (typeof bot.healthJsonValue !== 'string') bot.healthJsonValue = '';
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
         if (typeof bot.muted !== 'boolean') bot.muted = false;
+        if (typeof bot.snoozedUntil !== 'number' || !(bot.snoozedUntil > 0)) bot.snoozedUntil = 0;
+        if (bot.snoozedUntil && bot.snoozedUntil < Date.now()) bot.snoozedUntil = 0;
         if (typeof bot.errorLogAlerts !== 'boolean') bot.errorLogAlerts = true;
         if (!Array.isArray(bot.latencyHistory)) bot.latencyHistory = [];
         if (!Array.isArray(bot.checkResults)) bot.checkResults = [];
@@ -394,6 +396,10 @@
     return null;
   }
 
+  function alertsSuppressed(bot) {
+    return !!bot && (bot.muted || isMaintenanceActive(bot) || isSnoozed(bot));
+  }
+
   function checkEscalation(bot) {
     if (!bot || bot.status !== 'offline') return;
     var minutes = typeof bot.escalationMinutes === 'number' ? bot.escalationMinutes : 0;
@@ -404,7 +410,7 @@
     var downMs = Date.now() - inc.startedAt;
     if (downMs < minutes * 60000) return;
     bot._escalationFired = true;
-    if (bot.muted || isMaintenanceActive(bot)) return;
+    if (alertsSuppressed(bot)) return;
     notifyAlert(
       bot,
       'down',
@@ -483,13 +489,13 @@
     if (bot.status === 'offline' && prev !== 'offline') {
       startIncident(bot);
       bot._escalationFired = false;
-      if (!bot.muted && !isMaintenanceActive(bot)) {
+      if (!alertsSuppressed(bot)) {
         notifyAlert(bot, 'down', bot.name + ' is down', bot.error || 'The bot is not responding.');
       }
     } else if (bot.status === 'online' && prev === 'offline') {
       endIncident(bot);
       bot._escalationFired = false;
-      if (!bot.muted && !isMaintenanceActive(bot)) {
+      if (!alertsSuppressed(bot)) {
         notifyAlert(bot, 'recover', bot.name + ' recovered', bot.name + ' is back online.');
       }
     }
@@ -498,7 +504,7 @@
     }
     if (bot.status === 'online') {
       var highLatency = typeof bot.latency === 'number' && bot.latency > bot.latencyThresholdMs;
-      if (highLatency && !bot._highLatency && prev === 'online' && !bot.muted && !isMaintenanceActive(bot)) {
+      if (highLatency && !bot._highLatency && prev === 'online' && !alertsSuppressed(bot)) {
         notifyAlert(
           bot,
           'latency',
@@ -790,6 +796,88 @@
     return mins >= start || mins < end;
   }
 
+  var SNOOZE_OPTIONS = [
+    { minutes: 15, label: '15 minutes' },
+    { minutes: 60, label: '1 hour' },
+    { minutes: 240, label: '4 hours' },
+    { minutes: 480, label: '8 hours' }
+  ];
+
+  function snoozeUntilTomorrow() {
+    var d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(8, 0, 0, 0);
+    return d.getTime();
+  }
+
+  function isSnoozed(bot) {
+    return !!bot && typeof bot.snoozedUntil === 'number' && bot.snoozedUntil > Date.now();
+  }
+
+  function snoozeRemaining(bot) {
+    if (!isSnoozed(bot)) return 0;
+    return bot.snoozedUntil - Date.now();
+  }
+
+  function snoozeTagHtml(bot) {
+    if (!isSnoozed(bot)) return '';
+    return '<span class="snooze-tag" title="Alert notifications are snoozed until ' +
+      esc(new Date(bot.snoozedUntil).toLocaleString()) + '">' +
+      'Snoozed ' + esc(formatDuration(snoozeRemaining(bot))) +
+    '</span>';
+  }
+
+  function openSnoozeModal(bot) {
+    if (!bot) return;
+    var active = isSnoozed(bot);
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="snooze-form">' +
+          '<h3>Snooze alerts</h3>' +
+          '<p class="hint">' + esc(bot.name) + ' — checks and status history keep running while alerts are quiet.' +
+            (active ? ' Currently snoozed for ' + esc(formatDuration(snoozeRemaining(bot))) + '.' : '') +
+          '</p>' +
+          '<div class="field">' +
+            '<label for="f-snooze-duration">Snooze for</label>' +
+            '<select id="f-snooze-duration" name="duration">' +
+              SNOOZE_OPTIONS.map(function (opt) {
+                return '<option value="' + opt.minutes + '">' + opt.label + '</option>';
+              }).join('') +
+              '<option value="tomorrow">Until tomorrow (08:00)</option>' +
+            '</select>' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Snooze</button>' +
+          '</div>' +
+          (active
+            ? '<div class="modal-actions">' +
+                '<button type="button" class="secondary" data-action="unsnooze-bot" data-id="' + bot.id + '">Turn off snooze</button>' +
+              '</div>'
+            : '') +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('snooze-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var sel = document.getElementById('f-snooze-duration');
+      var value = sel ? sel.value : '15';
+      var until;
+      if (value === 'tomorrow') {
+        until = snoozeUntilTomorrow();
+      } else {
+        var minutes = parseInt(value, 10);
+        if (!(minutes > 0)) minutes = 15;
+        until = Date.now() + minutes * 60000;
+      }
+      var target = findBot(bot.id);
+      if (target) target.snoozedUntil = until;
+      saveState();
+      closeModal();
+      render();
+    });
+  }
+
   function botAlerts(bot) {
     var alerts = [];
     var now = Date.now();
@@ -941,6 +1029,7 @@
               (isMaintenanceActive(bot) ? '<span class="maint-tag">Maintenance</span>' : '') +
               (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
               (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
+              snoozeTagHtml(bot) +
               '<span class="badge ' + bot.status + statusAnimationClass(bot) + '">' + bot.status + '</span>' +
             '</span>' +
             '</div>' +
@@ -957,6 +1046,7 @@
             '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
             '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
             '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
+            '<button class="text-btn" data-action="snooze-bot" data-id="' + bot.id + '">' + (isSnoozed(bot) ? 'Snooze…' : 'Snooze') + '</button>' +
             '<button class="text-btn" data-action="copy-json" data-id="' + bot.id + '">Copy JSON</button>' +
             '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
             '<button class="text-btn danger" data-action="delete" data-id="' + bot.id + '">Delete</button>' +
@@ -2058,6 +2148,20 @@
       if (!muteBot) return;
       muteBot.muted = !muteBot.muted;
       saveState();
+      render();
+      return;
+    }
+    if (action === 'snooze-bot' && id) {
+      var snoozeBot = findBot(id);
+      if (snoozeBot) openSnoozeModal(snoozeBot);
+      return;
+    }
+    if (action === 'unsnooze-bot' && id) {
+      var snoozeOffBot = findBot(id);
+      if (!snoozeOffBot) return;
+      snoozeOffBot.snoozedUntil = 0;
+      saveState();
+      closeModal();
       render();
       return;
     }
@@ -3900,6 +4004,7 @@
                 (isMaintenanceActive(bot) ? '<span class="maint-tag">Maintenance</span>' : '') +
                 (bot.environment ? '<span class="env-tag">' + esc(bot.environment) + '</span>' : '') +
                 (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
+                snoozeTagHtml(bot) +
                 '<span class="badge ' + bot.status + statusAnimationClass(bot) + '">' + bot.status + '</span>' +
               '</span>' +
             '</div>' +
@@ -3928,6 +4033,7 @@
               '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
               '<button class="text-btn" data-action="copy-summary" data-id="' + bot.id + '">Copy summary</button>' +
               '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
+              '<button class="text-btn" data-action="snooze-bot" data-id="' + bot.id + '">' + (isSnoozed(bot) ? 'Snooze…' : 'Snooze') + '</button>' +
               '<button class="text-btn" data-action="copy-json" data-id="' + bot.id + '">Copy JSON</button>' +
               '<button class="text-btn" data-action="duplicate" data-id="' + bot.id + '">Duplicate</button>' +
             '</div>' +
@@ -4592,7 +4698,7 @@
   var LOG_ALERT_COOLDOWN = 15000;
 
   function checkLogErrorAlerts(bot, entries) {
-    if (!bot || bot.errorLogAlerts === false || bot.muted || isMaintenanceActive(bot)) return;
+    if (!bot || bot.errorLogAlerts === false || alertsSuppressed(bot)) return;
     if (!entries || !entries.length) return;
     var lastError = null;
     for (var i = entries.length - 1; i >= 0; i--) {
@@ -4652,6 +4758,7 @@
       simulated: !!bot.simulated,
       reliability: typeof bot.reliability === 'number' ? bot.reliability : 0.85,
       muted: !!bot.muted,
+      snoozedUntil: typeof bot.snoozedUntil === 'number' && bot.snoozedUntil > Date.now() ? bot.snoozedUntil : 0,
       errorLogAlerts: bot.errorLogAlerts !== false,
       status: bot.status || 'unknown',
       latency: typeof bot.latency === 'number' ? bot.latency : null,
@@ -5096,7 +5203,7 @@
         : 'None';
       return (
         '<tr>' +
-          '<td>' + esc(bot.name) + (bot.muted ? ' <span class="report-muted">(muted)</span>' : '') + '</td>' +
+          '<td>' + esc(bot.name) + (bot.muted ? ' <span class="report-muted">(muted)</span>' : '') + (isSnoozed(bot) ? ' <span class="report-muted">(snoozed)</span>' : '') + '</td>' +
           '<td>' + (bot.owner ? esc(bot.owner) : '—') + '</td>' +
           '<td><span class="report-status ' + bot.status + '">' + bot.status + '</span></td>' +
           '<td>' + latency + '</td>' +
@@ -5186,7 +5293,7 @@
       var uptime = bot.status === 'online' && bot.onlineSince ? formatDuration(Date.now() - bot.onlineSince) : '—';
       var lastBeat = bot.lastCheck ? formatClock(bot.lastCheck) + ' (' + timeAgo(bot.lastCheck) + ')' : '—';
       var alertText = alerts.length ? alerts.map(function (a) { return a.label; }).join('; ') : 'None';
-      return '| ' + mdEscape(bot.name) + ' | ' + (bot.owner ? mdEscape(bot.owner) : '—') + ' | ' + bot.status +
+      return '| ' + mdEscape(bot.name) + (isSnoozed(bot) ? ' (snoozed)' : '') + ' | ' + (bot.owner ? mdEscape(bot.owner) : '—') + ' | ' + bot.status +
         ' | ' + latency + ' | ' + uptime + ' | ' + lastBeat + ' | ' + mdEscape(alertText) + ' |';
     });
     if (!botLines.length) {

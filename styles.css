@@ -1253,6 +1253,20 @@ body.detail-open {
   margin-left: 6px;
 }
 
+.snooze-tag {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(99, 102, 241, 0.16);
+  color: #4f46e5;
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .snooze-tag { color: #a5b4fc; }
+
 .bot-top-right {
   display: flex;
   align-items: center;
