@@ -10,6 +10,9 @@
     stats: document.getElementById('stats'),
     botList: document.getElementById('bot-list'),
     history: document.getElementById('history'),
+    historySearch: document.getElementById('history-search'),
+    historyClearFilters: document.getElementById('history-clear-filters'),
+    historyStatusChips: document.getElementById('history-status-chips'),
     summary: document.getElementById('summary'),
     autoCheck: document.getElementById('auto-check'),
     modalRoot: document.getElementById('modal-root'),
@@ -797,12 +800,30 @@
     }).join('');
   }
 
+  var historyFilter = { status: 'all', query: '' };
+
   function renderHistory() {
     if (!state.events.length) {
       els.history.innerHTML = '<div class="empty">No status changes yet. History will appear when a bot goes online or offline.</div>';
       return;
     }
-    els.history.innerHTML = state.events.map(function (ev) {
+    var needle = historyFilter.query.trim().toLowerCase();
+    var filtered = state.events.filter(function (ev) {
+      if (historyFilter.status !== 'all' && ev.status !== historyFilter.status) return false;
+      if (needle && String(ev.botName || '').toLowerCase().indexOf(needle) === -1) return false;
+      return true;
+    });
+    if (els.historyStatusChips) {
+      var chips = els.historyStatusChips.querySelectorAll('.chip');
+      for (var c = 0; c < chips.length; c++) {
+        chips[c].classList.toggle('active', chips[c].getAttribute('data-history-status') === historyFilter.status);
+      }
+    }
+    if (!filtered.length) {
+      els.history.innerHTML = '<div class="empty">No status events match the current filters.</div>';
+      return;
+    }
+    els.history.innerHTML = filtered.map(function (ev) {
       return (
         '<div class="history-item">' +
           '<span class="dot ' + ev.status + '"></span>' +
@@ -811,6 +832,31 @@
         '</div>'
       );
     }).join('');
+  }
+
+  function initHistoryFilters() {
+    if (els.historySearch) {
+      els.historySearch.addEventListener('input', function () {
+        historyFilter.query = els.historySearch.value;
+        renderHistory();
+      });
+    }
+    if (els.historyStatusChips) {
+      els.historyStatusChips.addEventListener('click', function (e) {
+        var chip = e.target.closest('[data-history-status]');
+        if (!chip) return;
+        historyFilter.status = chip.getAttribute('data-history-status') || 'all';
+        renderHistory();
+      });
+    }
+    if (els.historyClearFilters) {
+      els.historyClearFilters.addEventListener('click', function () {
+        historyFilter.status = 'all';
+        historyFilter.query = '';
+        if (els.historySearch) els.historySearch.value = '';
+        renderHistory();
+      });
+    }
   }
 
   var incidentSeverityFilter = 'all';
@@ -5710,6 +5756,7 @@
   initKeyboardShortcuts();
   initPrettyJson();
   initCollapsiblePanels();
+  initHistoryFilters();
   applyRetention();
   renderCmdBotOptions();
   renderCmd();

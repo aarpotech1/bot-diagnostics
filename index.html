@@ -207,6 +207,17 @@
         <h2>Status history</h2>
         <button class="ghost" id="btn-clear-history">Clear</button>
       </div>
+      <div class="history-filters">
+        <div class="log-search-row">
+          <input id="history-search" class="log-search" type="search" placeholder="Search by bot name" autocomplete="off">
+          <button class="log-export-btn" id="history-clear-filters" type="button">Clear</button>
+        </div>
+        <div class="chips" id="history-status-chips">
+          <button type="button" class="chip active" data-history-status="all">All</button>
+          <button type="button" class="chip" data-history-status="online">Online</button>
+          <button type="button" class="chip" data-history-status="offline">Offline</button>
+        </div>
+      </div>
       <div id="history" class="history"></div>
     </section>
 
