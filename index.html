@@ -74,6 +74,14 @@
         </div>
       </div>
       <div id="csv-feedback" class="backup-feedback" role="status"></div>
+      <div class="undo-delay-row">
+        <label for="undo-delay-select">Undo toast after deleting a bot</label>
+        <select id="undo-delay-select" aria-label="Undo toast duration">
+          <option value="3">3 seconds</option>
+          <option value="8">8 seconds</option>
+          <option value="20">20 seconds</option>
+        </select>
+      </div>
       <div class="bot-search">
         <input id="bot-search" type="search" placeholder="Search bots by name, environment, or endpoint" autocomplete="off" aria-label="Search bots">
         <button class="ghost" id="bot-search-clear" type="button" hidden>Clear</button>

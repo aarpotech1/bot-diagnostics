@@ -45,6 +45,7 @@
     bulkEnv: document.getElementById('bulk-env'),
     bulkThresholds: document.getElementById('bulk-thresholds'),
     bulkFeedback: document.getElementById('bulk-feedback'),
+    undoDelaySelect: document.getElementById('undo-delay-select'),
     botSearch: document.getElementById('bot-search'),
     botSearchClear: document.getElementById('bot-search-clear'),
     csvImport: document.getElementById('csv-import'),
@@ -185,6 +186,7 @@
       passcodeHash: '',
       prettyJson: false,
       collapsedPanels: {},
+      undoDelaySec: 8,
       retention: { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 },
       autoCheck: true
     };
@@ -229,6 +231,7 @@
       if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
       if (typeof parsed.prettyJson !== 'boolean') parsed.prettyJson = false;
       if (!parsed.collapsedPanels || typeof parsed.collapsedPanels !== 'object') parsed.collapsedPanels = {};
+      if (typeof parsed.undoDelaySec !== 'number' || parsed.undoDelaySec < 1) parsed.undoDelaySec = 8;
       if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
       parsed.logFilters = parsed.logFilters.filter(function (f) {
         return f && typeof f.name === 'string';
@@ -3259,10 +3262,11 @@
     undoState = { bot: bot };
     renderToasts();
     clearTimeout(undoTimer);
+    var delayMs = (typeof state.undoDelaySec === 'number' && state.undoDelaySec >= 1 ? state.undoDelaySec : 8) * 1000;
     undoTimer = setTimeout(function () {
       undoState = null;
       renderToasts();
-    }, 8000);
+    }, delayMs);
   }
 
   function undoDelete() {
@@ -4015,6 +4019,7 @@
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
       prettyJson: data.prettyJson === true,
       collapsedPanels: data.collapsedPanels && typeof data.collapsedPanels === 'object' ? data.collapsedPanels : {},
+      undoDelaySec: typeof data.undoDelaySec === 'number' && data.undoDelaySec >= 1 ? data.undoDelaySec : 8,
       retention: (function () {
         var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
         var src = data.retention && typeof data.retention === 'object' ? data.retention : {};
@@ -4058,6 +4063,7 @@
       passcodeHash: state.passcodeHash,
       prettyJson: state.prettyJson,
       collapsedPanels: state.collapsedPanels,
+      undoDelaySec: state.undoDelaySec,
       retention: state.retention,
       autoCheck: state.autoCheck
     };
@@ -4134,6 +4140,11 @@
       applyTheme();
       if (els.themeSelect) els.themeSelect.value = state.theme;
       syncRetentionInputs();
+      if (els.undoDelaySelect) {
+        var undoVal = typeof state.undoDelaySec === 'number' ? state.undoDelaySec : 8;
+        els.undoDelaySelect.value = String(undoVal);
+        if (els.undoDelaySelect.value !== String(undoVal)) els.undoDelaySelect.value = '8';
+      }
       applyRetention();
       forwardView.lastStatus = null;
       renderForwardStatus();
@@ -5719,6 +5730,19 @@
     renderBadge();
   }
 
+  function initUndoDelay() {
+    if (!els.undoDelaySelect) return;
+    var current = typeof state.undoDelaySec === 'number' ? state.undoDelaySec : 8;
+    els.undoDelaySelect.value = String(current);
+    if (els.undoDelaySelect.value !== String(current)) els.undoDelaySelect.value = '8';
+    els.undoDelaySelect.addEventListener('change', function () {
+      var value = parseInt(els.undoDelaySelect.value, 10);
+      if (isNaN(value) || value < 1) value = 8;
+      state.undoDelaySec = value;
+      saveState();
+    });
+  }
+
   function initBotSearch() {
     if (!els.botSearch) return;
     els.botSearch.addEventListener('input', function () {
@@ -5771,6 +5795,7 @@
   initPrettyJson();
   initCollapsiblePanels();
   initHistoryFilters();
+  initUndoDelay();
   applyRetention();
   renderCmdBotOptions();
   renderCmd();
