@@ -24,6 +24,8 @@
     cmdResult: document.getElementById('cmd-result'),
     cmdHistory: document.getElementById('cmd-history'),
     cmdClear: document.getElementById('cmd-clear'),
+    cmdPresets: document.getElementById('cmd-presets'),
+    cmdSavePreset: document.getElementById('cmd-save-preset'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -95,6 +97,10 @@
       tests: [],
       incidents: [],
       webhookEvents: [],
+      presets: [
+        { id: uid(), name: 'Ping', text: '/ping' },
+        { id: uid(), name: 'Status', text: '/status' }
+      ],
       autoCheck: true
     };
   }
@@ -113,6 +119,10 @@
         if (inc && typeof inc.resolution !== 'string') inc.resolution = '';
       });
       if (!Array.isArray(parsed.webhookEvents)) parsed.webhookEvents = [];
+      if (!Array.isArray(parsed.presets)) parsed.presets = [];
+      parsed.presets = parsed.presets.filter(function (p) {
+        return p && typeof p.name === 'string' && typeof p.text === 'string';
+      });
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -964,6 +974,22 @@
       }
       return;
     }
+    if (action === 'run-preset' && id) {
+      for (var pi = 0; pi < state.presets.length; pi++) {
+        if (state.presets[pi].id === id) {
+          els.cmdInput.value = state.presets[pi].text;
+          sendCommand();
+          break;
+        }
+      }
+      return;
+    }
+    if (action === 'delete-preset' && id) {
+      state.presets = state.presets.filter(function (p) { return p.id !== id; });
+      saveState();
+      renderCmd();
+      return;
+    }
   });
 
   document.getElementById('btn-add').addEventListener('click', function () {
@@ -1400,7 +1426,61 @@
     els.cmdBot.value = selected;
   }
 
+  function renderCmdPresets() {
+    if (!els.cmdPresets) return;
+    if (!state.presets.length) {
+      els.cmdPresets.innerHTML = '<span class="cmd-presets-empty">No presets yet. Type a command and tap Save preset to reuse it with one tap.</span>';
+      return;
+    }
+    els.cmdPresets.innerHTML = state.presets.map(function (preset) {
+      return (
+        '<span class="preset-chip">' +
+          '<button type="button" class="preset-run" data-action="run-preset" data-id="' + esc(preset.id) + '" title="' + esc(preset.text) + '">' + esc(preset.name) + '</button>' +
+          '<button type="button" class="preset-remove" data-action="delete-preset" data-id="' + esc(preset.id) + '" aria-label="Remove preset">×</button>' +
+        '</span>'
+      );
+    }).join('');
+  }
+
+  function openPresetModal() {
+    var current = els.cmdInput ? els.cmdInput.value.trim() : '';
+    els.modalRoot.innerHTML =
+      '<div class="modal-backdrop" data-action="close-modal">' +
+        '<form class="modal" id="preset-form">' +
+          '<h3>Save command preset</h3>' +
+          '<div class="field">' +
+            '<label for="f-preset-name">Name</label>' +
+            '<input id="f-preset-name" name="presetName" placeholder="Ping" value="" required>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label for="f-preset-text">Command or message</label>' +
+            '<textarea id="f-preset-text" name="presetText" placeholder="/ping" required>' + esc(current) + '</textarea>' +
+          '</div>' +
+          '<div class="modal-actions">' +
+            '<button type="button" class="secondary" data-action="close-modal">Cancel</button>' +
+            '<button type="submit" class="primary">Save preset</button>' +
+          '</div>' +
+        '</form>' +
+      '</div>';
+    var form = document.getElementById('preset-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var nameEl = document.getElementById('f-preset-name');
+      var textEl = document.getElementById('f-preset-text');
+      var name = nameEl ? nameEl.value.trim() : '';
+      var text = textEl ? textEl.value.trim() : '';
+      if (!name || !text) return;
+      state.presets.push({ id: uid(), name: name, text: text });
+      saveState();
+      closeModal();
+      renderCmd();
+    });
+    var nameInput = document.getElementById('f-preset-name');
+    if (nameInput) nameInput.focus();
+  }
+
   function renderCmd() {
+    renderCmdPresets();
     var bot = currentCmdBot();
     els.cmdBot.value = cmdView.botId || (state.bots[0] ? state.bots[0].id : '');
 
@@ -1470,6 +1550,9 @@
       saveState();
       renderCmd();
     });
+    if (els.cmdSavePreset) {
+      els.cmdSavePreset.addEventListener('click', openPresetModal);
+    }
     if (state.bots.length) cmdView.botId = state.bots[0].id;
   }
 
@@ -2345,6 +2428,13 @@
       tests: Array.isArray(data.tests) ? data.tests : [],
       incidents: Array.isArray(data.incidents) ? data.incidents : [],
       webhookEvents: Array.isArray(data.webhookEvents) ? data.webhookEvents : [],
+      presets: Array.isArray(data.presets)
+        ? data.presets.filter(function (p) {
+            return p && typeof p.name === 'string' && typeof p.text === 'string';
+          }).map(function (p) {
+            return { id: p.id || uid(), name: p.name, text: p.text };
+          })
+        : [],
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -2365,6 +2455,7 @@
       tests: state.tests,
       incidents: state.incidents,
       webhookEvents: state.webhookEvents,
+      presets: state.presets,
       autoCheck: state.autoCheck
     };
     try {
