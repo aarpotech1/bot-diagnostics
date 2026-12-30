@@ -28,7 +28,9 @@
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
     detailRoot: document.getElementById('detail-root'),
-    overview: document.getElementById('overview')
+    overview: document.getElementById('overview'),
+    btnNotify: document.getElementById('btn-notify'),
+    toastRoot: document.getElementById('toast-root')
   };
 
   var state = loadState();
@@ -49,6 +51,7 @@
       token: '',
       simulated: true,
       reliability: reliability,
+      muted: false,
       status: 'unknown',
       latency: null,
       httpStatus: null,
@@ -93,6 +96,7 @@
         if (typeof bot.latencyThresholdMs !== 'number' || bot.latencyThresholdMs < 1) bot.latencyThresholdMs = 300;
         if (typeof bot.missedHeartbeats !== 'number' || bot.missedHeartbeats < 1) bot.missedHeartbeats = 2;
         if (bot.lastOk === undefined) bot.lastOk = bot.status === 'online' ? bot.lastCheck || null : null;
+        if (typeof bot.muted !== 'boolean') bot.muted = false;
       });
       return parsed;
     } catch (e) {
@@ -206,8 +210,28 @@
     }
     if (bot.status === 'offline' && prev !== 'offline') {
       startIncident(bot);
+      if (!bot.muted) {
+        notifyAlert(bot, 'down', bot.name + ' is down', bot.error || 'The bot is not responding.');
+      }
     } else if (bot.status === 'online' && prev === 'offline') {
       endIncident(bot);
+      if (!bot.muted) {
+        notifyAlert(bot, 'recover', bot.name + ' recovered', bot.name + ' is back online.');
+      }
+    }
+    if (bot.status === 'online') {
+      var highLatency = typeof bot.latency === 'number' && bot.latency > bot.latencyThresholdMs;
+      if (highLatency && !bot._highLatency && prev === 'online' && !bot.muted) {
+        notifyAlert(
+          bot,
+          'latency',
+          bot.name + ' latency spike',
+          bot.latency + ' ms is above the ' + bot.latencyThresholdMs + ' ms limit.'
+        );
+      }
+      bot._highLatency = highLatency;
+    } else {
+      bot._highLatency = false;
     }
   }
 
@@ -355,7 +379,10 @@
                 '<div class="bot-endpoint">' + endpointLabel + '</div>' +
               '</div>' +
             '</div>' +
-            '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+            '<span class="bot-top-right">' +
+              (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
+              '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+            '</span>' +
           '</div>' +
           '<div class="metrics">' +
             '<div class="metric"><span class="metric-label">Latency</span><span class="metric-value">' + latency + '</span></div>' +
@@ -367,6 +394,7 @@
           '<div class="bot-actions">' +
             '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
             '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
+            '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
             '<button class="text-btn danger" data-action="delete" data-id="' + bot.id + '">Delete</button>' +
           '</div>' +
         '</article>'
@@ -608,6 +636,7 @@
           token: token,
           simulated: !endpoint,
           reliability: 0.85,
+          muted: false,
           status: 'unknown',
           latency: null,
           httpStatus: null,
@@ -671,6 +700,18 @@
       state.bots = state.bots.filter(function (b) { return b.id !== id; });
       saveState();
       render();
+      return;
+    }
+    if (action === 'toggle-mute' && id) {
+      var muteBot = findBot(id);
+      if (!muteBot) return;
+      muteBot.muted = !muteBot.muted;
+      saveState();
+      render();
+      return;
+    }
+    if (action === 'dismiss-toast' && id) {
+      dismissToast(id);
       return;
     }
   });
@@ -1661,7 +1702,10 @@
                   '<div class="bot-endpoint">' + endpointLabel + '</div>' +
                 '</div>' +
               '</div>' +
-              '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+              '<span class="bot-top-right">' +
+                (bot.muted ? '<span class="muted-tag">Muted</span>' : '') +
+                '<span class="badge ' + bot.status + '">' + bot.status + '</span>' +
+              '</span>' +
             '</div>' +
             '<div class="metrics">' +
               '<div class="metric"><span class="metric-label">Latency</span><span class="metric-value">' + latency + '</span></div>' +
@@ -1677,6 +1721,7 @@
             '<div class="bot-actions">' +
               '<button class="text-btn" data-action="check" data-id="' + bot.id + '">Check now</button>' +
               '<button class="text-btn" data-action="edit" data-id="' + bot.id + '">Edit</button>' +
+              '<button class="text-btn" data-action="toggle-mute" data-id="' + bot.id + '">' + (bot.muted ? 'Unmute' : 'Mute') + '</button>' +
             '</div>' +
           '</section>' +
           '<div class="detail-tabs">' +
@@ -1731,11 +1776,76 @@
     setInterval(detailTick, 900);
   }
 
+  /* Alert notifications */
+  var alertToasts = [];
+
+  function renderToasts() {
+    if (!els.toastRoot) return;
+    els.toastRoot.innerHTML = alertToasts.map(function (t) {
+      return (
+        '<div class="toast ' + t.type + '">' +
+          '<button class="toast-body" data-action="open-detail" data-id="' + esc(t.botId) + '">' +
+            '<div class="toast-title">' + esc(t.title) + '</div>' +
+            '<div class="toast-message">' + esc(t.message) + '</div>' +
+          '</button>' +
+          '<button class="toast-close" data-action="dismiss-toast" data-id="' + esc(t.id) + '" aria-label="Dismiss">×</button>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function dismissToast(id) {
+    alertToasts = alertToasts.filter(function (t) { return t.id !== id; });
+    renderToasts();
+  }
+
+  function notifyAlert(bot, type, title, message) {
+    var toast = { id: uid(), type: type, title: title, message: message, botId: bot.id, time: Date.now() };
+    alertToasts.unshift(toast);
+    if (alertToasts.length > 4) alertToasts.length = 4;
+    renderToasts();
+    setTimeout(function () { dismissToast(toast.id); }, 6000);
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try {
+        var n = new Notification(title, { body: message, tag: 'bot-' + bot.id + '-' + type });
+        n.onclick = function () { window.focus(); n.close(); };
+      } catch (e) {
+        // System notifications are best-effort; in-page alerts always show.
+      }
+    }
+  }
+
+  function renderNotifyButton() {
+    if (!els.btnNotify) return;
+    var supported = ('Notification' in window);
+    els.btnNotify.hidden = !(supported && Notification.permission === 'default');
+  }
+
+  function initNotifications() {
+    renderNotifyButton();
+    if (els.btnNotify) {
+      els.btnNotify.addEventListener('click', function () {
+        if (!('Notification' in window)) return;
+        try {
+          var result = Notification.requestPermission();
+          if (result && typeof result.then === 'function') {
+            result.then(renderNotifyButton).catch(renderNotifyButton);
+          } else {
+            renderNotifyButton();
+          }
+        } catch (e) {
+          renderNotifyButton();
+        }
+      });
+    }
+  }
+
   render();
   initLogs();
   initCommandTester();
   initWebhook();
   initDetail();
+  initNotifications();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();

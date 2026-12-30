@@ -14,6 +14,7 @@
       <p class="sub" id="summary">No bots configured</p>
     </div>
     <div class="header-actions">
+      <button class="ghost notify-btn" id="btn-notify" hidden>Enable alerts</button>
       <label class="auto-toggle">
         <input type="checkbox" id="auto-check">
         <span>Auto</span>
@@ -102,6 +103,7 @@
   </main>
 
   <div id="detail-root"></div>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
   <div id="modal-root"></div>
 
   <script src="app.js"></script>
