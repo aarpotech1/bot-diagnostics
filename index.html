@@ -215,6 +215,24 @@
 
     <section class="panel">
       <div class="panel-head">
+        <h2>README badge</h2>
+        <select id="badge-bot" aria-label="Bot for badge"></select>
+      </div>
+      <p class="hint">Embed the selected bot's current status in your README or docs. The badge updates whenever its status changes.</p>
+      <div class="badge-preview" id="badge-preview"></div>
+      <div class="field">
+        <label for="badge-markdown">Markdown</label>
+        <textarea id="badge-markdown" class="badge-field" rows="3" readonly></textarea>
+      </div>
+      <div class="backup-actions">
+        <button class="primary" id="badge-copy-md" type="button">Copy Markdown</button>
+        <button class="secondary" id="badge-copy-link" type="button">Copy image link</button>
+      </div>
+      <div id="badge-feedback" class="backup-feedback" role="status"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
         <h2>Backup &amp; restore</h2>
       </div>
       <p class="hint">Export your bots, thresholds, and history to a JSON file, or import one to restore your setup on this or another device.</p>

@@ -2557,6 +2557,33 @@ body.wall-open {
   cursor: pointer;
 }
 
+#badge-bot {
+  max-width: 150px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.badge-preview {
+  margin-bottom: 12px;
+  min-height: 20px;
+}
+
+.badge-preview img {
+  display: block;
+  max-width: 100%;
+}
+
+.badge-field {
+  min-height: 64px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  resize: vertical;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

@@ -39,6 +39,12 @@
     botSearchClear: document.getElementById('bot-search-clear'),
     csvImport: document.getElementById('csv-import'),
     csvFeedback: document.getElementById('csv-feedback'),
+    badgeBot: document.getElementById('badge-bot'),
+    badgePreview: document.getElementById('badge-preview'),
+    badgeMarkdown: document.getElementById('badge-markdown'),
+    badgeCopyMd: document.getElementById('badge-copy-md'),
+    badgeCopyLink: document.getElementById('badge-copy-link'),
+    badgeFeedback: document.getElementById('badge-feedback'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -874,6 +880,7 @@
     if (reportView.open) renderReport();
     if (alertLogView.open) renderAlertLog();
     if (wallView.open) renderWall();
+    renderBadge();
   }
 
   function openModal(bot) {
@@ -3935,6 +3942,120 @@
     reader.readAsText(file);
   }
 
+  /* README status badge generator */
+  var badgeView = { botId: null, markdown: '', link: '' };
+
+  function buildBadgeSvg(bot) {
+    var label = String(bot.name || 'bot').slice(0, 20);
+    var statusText = bot.status === 'online' ? 'online' : (bot.status === 'offline' ? 'offline' : 'unknown');
+    var color = bot.status === 'online' ? '#16a34a' : (bot.status === 'offline' ? '#dc2626' : '#64748b');
+    var leftW = Math.max(40, label.length * 7 + 14);
+    var rightW = Math.max(48, statusText.length * 7 + 14);
+    var totalW = leftW + rightW;
+    var safeLabel = esc(label);
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + totalW + '" height="20" role="img" aria-label="' + safeLabel + ': ' + statusText + '">' +
+      '<title>' + safeLabel + ': ' + statusText + '</title>' +
+      '<linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient>' +
+      '<clipPath id="r"><rect width="' + totalW + '" height="20" rx="3" fill="#fff"/></clipPath>' +
+      '<g clip-path="url(#r)">' +
+        '<rect width="' + leftW + '" height="20" fill="#555555"/>' +
+        '<rect x="' + leftW + '" width="' + rightW + '" height="20" fill="' + color + '"/>' +
+        '<rect width="' + totalW + '" height="20" fill="url(#s)"/>' +
+      '</g>' +
+      '<g fill="#ffffff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">' +
+        '<text x="' + (leftW / 2).toFixed(1) + '" y="14">' + safeLabel + '</text>' +
+        '<text x="' + (leftW + rightW / 2).toFixed(1) + '" y="14">' + statusText + '</text>' +
+      '</g>' +
+    '</svg>';
+  }
+
+  function showBadgeFeedback(message, kind) {
+    if (!els.badgeFeedback) return;
+    els.badgeFeedback.textContent = message;
+    els.badgeFeedback.className = 'backup-feedback' + (kind ? ' ' + kind : '');
+  }
+
+  function renderBadge() {
+    if (!els.badgeBot) return;
+    if (!state.bots.length) {
+      badgeView.botId = null;
+      badgeView.markdown = '';
+      badgeView.link = '';
+      els.badgeBot.innerHTML = '<option value="">No bots</option>';
+      els.badgeBot.disabled = true;
+      els.badgePreview.innerHTML = '<div class="empty">Add a bot to generate its status badge.</div>';
+      if (els.badgeMarkdown) els.badgeMarkdown.value = '';
+      return;
+    }
+    els.badgeBot.disabled = false;
+    if (!badgeView.botId || !findBot(badgeView.botId)) {
+      badgeView.botId = state.bots[0].id;
+    }
+    els.badgeBot.innerHTML = state.bots.map(function (bot) {
+      return '<option value="' + esc(bot.id) + '">' + esc(bot.name) + '</option>';
+    }).join('');
+    els.badgeBot.value = badgeView.botId;
+
+    var bot = findBot(badgeView.botId);
+    if (!bot) return;
+    var svg = buildBadgeSvg(bot);
+    var dataUri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    var alt = String(bot.name || 'bot').replace(/[\[\]]/g, '') + ' status';
+    badgeView.link = dataUri;
+    badgeView.markdown = '![' + alt + '](' + dataUri + ')';
+    els.badgePreview.innerHTML = '<img src="' + esc(dataUri) + '" alt="' + esc(alt) + '">';
+    if (els.badgeMarkdown) els.badgeMarkdown.value = badgeView.markdown;
+  }
+
+  function fallbackCopyText(text, okMessage) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      showBadgeFeedback(ok ? okMessage : 'Copy failed — select the text and copy it manually.', ok ? 'ok' : 'error');
+    } catch (e) {
+      showBadgeFeedback('Copy failed — select the text and copy it manually.', 'error');
+    }
+  }
+
+  function copyBadgeText(text, okMessage) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        showBadgeFeedback(okMessage, 'ok');
+      }).catch(function () {
+        fallbackCopyText(text, okMessage);
+      });
+    } else {
+      fallbackCopyText(text, okMessage);
+    }
+  }
+
+  function initBadge() {
+    if (!els.badgeBot) return;
+    els.badgeBot.addEventListener('change', function () {
+      badgeView.botId = els.badgeBot.value || null;
+      renderBadge();
+    });
+    if (els.badgeCopyMd) {
+      els.badgeCopyMd.addEventListener('click', function () {
+        copyBadgeText(badgeView.markdown, 'Markdown copied to clipboard.');
+      });
+    }
+    if (els.badgeCopyLink) {
+      els.badgeCopyLink.addEventListener('click', function () {
+        copyBadgeText(badgeView.link, 'Image link copied to clipboard.');
+      });
+    }
+    renderBadge();
+  }
+
   function initBotSearch() {
     if (!els.botSearch) return;
     els.botSearch.addEventListener('input', function () {
@@ -3975,6 +4096,7 @@
   initBotSearch();
   initAlertLog();
   initWall();
+  initBadge();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
