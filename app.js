@@ -51,6 +51,8 @@
     backupFeedback: document.getElementById('backup-feedback'),
     reportRoot: document.getElementById('report-root'),
     btnReport: document.getElementById('btn-report'),
+    alertLogRoot: document.getElementById('alertlog-root'),
+    btnAlerts: document.getElementById('btn-alerts'),
     envFilter: document.getElementById('env-filter'),
     forwardUrl: document.getElementById('forward-url'),
     forwardSave: document.getElementById('forward-save'),
@@ -117,6 +119,7 @@
         { id: uid(), name: 'Status', text: '/status' }
       ],
       alertWebhookUrl: '',
+      alertHistory: [],
       autoCheck: true
     };
   }
@@ -141,6 +144,10 @@
         return p && typeof p.name === 'string' && typeof p.text === 'string';
       });
       if (typeof parsed.alertWebhookUrl !== 'string') parsed.alertWebhookUrl = '';
+      if (!Array.isArray(parsed.alertHistory)) parsed.alertHistory = [];
+      parsed.alertHistory = parsed.alertHistory.filter(function (entry) {
+        return entry && typeof entry.title === 'string' && typeof entry.type === 'string';
+      }).slice(0, 100);
       if (typeof parsed.autoCheck !== 'boolean') parsed.autoCheck = true;
       parsed.bots.forEach(function (bot) {
         if (typeof bot.intervalSec !== 'number' || bot.intervalSec < 5) bot.intervalSec = 30;
@@ -819,6 +826,7 @@
     renderWebhookList();
     renderDetail();
     if (reportView.open) renderReport();
+    if (alertLogView.open) renderAlertLog();
   }
 
   function openModal(bot) {
@@ -2500,6 +2508,19 @@
 
   function notifyAlert(bot, type, title, message) {
     var toast = { id: uid(), type: type, title: title, message: message, botId: bot.id, time: Date.now() };
+    if (!Array.isArray(state.alertHistory)) state.alertHistory = [];
+    state.alertHistory.unshift({
+      id: uid(),
+      type: type,
+      botId: bot ? bot.id : null,
+      botName: bot ? bot.name : '',
+      title: title,
+      message: message,
+      time: toast.time
+    });
+    if (state.alertHistory.length > 100) state.alertHistory.length = 100;
+    saveState();
+    if (alertLogView.open) renderAlertLog();
     alertToasts.unshift(toast);
     if (alertToasts.length > 4) alertToasts.length = 4;
     renderToasts();
@@ -2756,6 +2777,11 @@
           })
         : [],
       alertWebhookUrl: typeof data.alertWebhookUrl === 'string' ? data.alertWebhookUrl : '',
+      alertHistory: Array.isArray(data.alertHistory)
+        ? data.alertHistory.filter(function (entry) {
+            return entry && typeof entry.title === 'string' && typeof entry.type === 'string';
+          }).slice(0, 100)
+        : [],
       autoCheck: typeof data.autoCheck === 'boolean' ? data.autoCheck : true
     };
   }
@@ -2778,6 +2804,7 @@
       webhookEvents: state.webhookEvents,
       presets: state.presets,
       alertWebhookUrl: state.alertWebhookUrl,
+      alertHistory: state.alertHistory,
       autoCheck: state.autoCheck
     };
     try {
@@ -2840,6 +2867,7 @@
       webhookView.testResult = null;
       detailView.botId = null;
       closeReport();
+      closeAlertLog();
       forwardView.lastStatus = null;
       renderForwardStatus();
       if (els.forwardUrl) els.forwardUrl.value = state.alertWebhookUrl || '';
@@ -3036,6 +3064,118 @@
     });
   }
 
+  /* Alert history log */
+  var alertLogView = { open: false, filter: 'all' };
+
+  function alertTypeLabel(type) {
+    if (type === 'down') return 'Down';
+    if (type === 'recover') return 'Recovered';
+    if (type === 'latency') return 'Latency';
+    if (type === 'logerror') return 'Error log';
+    return 'Alert';
+  }
+
+  function alertIconSvg(type) {
+    if (type === 'recover') {
+      return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+    }
+    if (type === 'latency') {
+      return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6z"/></svg>';
+    }
+    if (type === 'logerror') {
+      return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/></svg>';
+  }
+
+  function openAlertLog() {
+    alertLogView.open = true;
+    renderAlertLog();
+  }
+
+  function closeAlertLog() {
+    alertLogView.open = false;
+    if (els.alertLogRoot) els.alertLogRoot.innerHTML = '';
+    document.body.classList.remove('alertlog-open');
+  }
+
+  function renderAlertLog() {
+    if (!alertLogView.open) return;
+    var filters = [
+      { value: 'all', label: 'All' },
+      { value: 'down', label: 'Down' },
+      { value: 'recover', label: 'Recovered' },
+      { value: 'latency', label: 'Latency' },
+      { value: 'logerror', label: 'Error log' }
+    ];
+    var entries = state.alertHistory.filter(function (entry) {
+      return alertLogView.filter === 'all' || entry.type === alertLogView.filter;
+    });
+    var chips = filters.map(function (f) {
+      return '<button type="button" class="alert-chip' + (alertLogView.filter === f.value ? ' active' : '') +
+        '" data-action="alert-log-filter" data-filter="' + f.value + '">' + f.label + '</button>';
+    }).join('');
+
+    var listHtml;
+    if (!entries.length) {
+      listHtml = '<div class="empty">' +
+        (state.alertHistory.length
+          ? 'No alerts of this type.'
+          : 'No alerts yet. Notifications will appear here when they fire.') +
+      '</div>';
+    } else {
+      listHtml = '<div class="alert-log-list">' + entries.map(function (entry) {
+        return (
+          '<div class="alert-entry ' + esc(entry.type) + '">' +
+            '<span class="alert-icon ' + esc(entry.type) + '">' + alertIconSvg(entry.type) + '</span>' +
+            '<div class="alert-entry-body">' +
+              '<div class="alert-entry-title">' + esc(entry.title) + '</div>' +
+              '<div class="alert-entry-meta">' +
+                esc(alertTypeLabel(entry.type)) +
+                (entry.botName ? ' · ' + esc(entry.botName) : '') +
+                ' · ' + formatClock(entry.time) +
+              '</div>' +
+              '<div class="alert-entry-message">' + esc(entry.message || '') + '</div>' +
+            '</div>' +
+          '</div>'
+        );
+      }).join('') + '</div>';
+    }
+
+    els.alertLogRoot.innerHTML =
+      '<div class="alert-log-screen">' +
+        '<header class="alert-log-header">' +
+          '<button class="detail-back" data-action="close-alert-log" aria-label="Back">' +
+            '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18 9 12l6-6"/></svg>' +
+          '</button>' +
+          '<div class="alert-log-title">Alert log</div>' +
+        '</header>' +
+        '<div class="alert-log-body">' +
+          '<div class="alert-filter-chips">' + chips + '</div>' +
+          listHtml +
+        '</div>' +
+      '</div>';
+
+    document.body.classList.add('alertlog-open');
+  }
+
+  function initAlertLog() {
+    if (els.btnAlerts) els.btnAlerts.addEventListener('click', openAlertLog);
+    if (els.alertLogRoot) {
+      els.alertLogRoot.addEventListener('click', function (e) {
+        var target = e.target.closest('[data-action]');
+        if (!target) return;
+        var action = target.getAttribute('data-action');
+        if (action === 'close-alert-log') {
+          closeAlertLog();
+        } else if (action === 'alert-log-filter') {
+          alertLogView.filter = target.getAttribute('data-filter') || 'all';
+          renderAlertLog();
+        }
+      });
+    }
+  }
+
   function initBotSearch() {
     if (!els.botSearch) return;
     els.botSearch.addEventListener('input', function () {
@@ -3066,6 +3206,7 @@
   initIncidentFilter();
   initBulkActions();
   initBotSearch();
+  initAlertLog();
   renderCmdBotOptions();
   renderCmd();
   renderWebhookBotOptions();
