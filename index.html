@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f14">
+  <title>Bot Diagnostics</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand-block">
+      <h1>Bot Diagnostics</h1>
+      <p class="sub" id="summary">No bots configured</p>
+    </div>
+    <div class="header-actions">
+      <label class="auto-toggle">
+        <input type="checkbox" id="auto-check">
+        <span>Auto</span>
+      </label>
+      <button class="primary" id="btn-check-all">Check all</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="stats" id="stats"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Bots</h2>
+        <button class="ghost" id="btn-add">+ Add bot</button>
+      </div>
+      <div id="bot-list" class="bot-list"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Status history</h2>
+        <button class="ghost" id="btn-clear-history">Clear</button>
+      </div>
+      <div id="history" class="history"></div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
