@@ -82,6 +82,9 @@
     webhookClearFilters: document.getElementById('webhook-clear-filters'),
     webhookMethodFilter: document.getElementById('webhook-method-filter'),
     webhookStatusFilter: document.getElementById('webhook-status-filter'),
+    templateSelect: document.getElementById('template-select'),
+    templateSave: document.getElementById('template-save'),
+    templateDelete: document.getElementById('template-delete'),
     detailRoot: document.getElementById('detail-root'),
     overview: document.getElementById('overview'),
     btnNotify: document.getElementById('btn-notify'),
@@ -191,6 +194,7 @@
       digestFrequency: 'daily',
       digestLastSent: 0,
       webhookQueue: [],
+      webhookTemplates: [],
       logFilters: [],
       theme: 'system',
       passcodeHash: '',
@@ -242,6 +246,18 @@
       if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
       if (['default', 'name', 'status', 'latency', 'environment'].indexOf(parsed.overviewSort) === -1) parsed.overviewSort = 'default';
       if (typeof parsed.prettyJson !== 'boolean') parsed.prettyJson = false;
+      if (!Array.isArray(parsed.webhookTemplates)) parsed.webhookTemplates = [];
+      parsed.webhookTemplates = parsed.webhookTemplates.filter(function (t) {
+        return t && typeof t.name === 'string';
+      }).map(function (t) {
+        return {
+          id: t.id || uid(),
+          name: t.name,
+          method: typeof t.method === 'string' ? t.method : 'POST',
+          status: typeof t.status === 'number' ? t.status : 200,
+          body: typeof t.body === 'string' ? t.body : '{}'
+        };
+      });
       if (!parsed.collapsedPanels || typeof parsed.collapsedPanels !== 'object') parsed.collapsedPanels = {};
       if (typeof parsed.undoDelaySec !== 'number' || parsed.undoDelaySec < 1) parsed.undoDelaySec = 8;
       if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
@@ -3243,7 +3259,71 @@
     }
   }
 
+  function renderTemplateSelect() {
+    if (!els.templateSelect) return;
+    var current = els.templateSelect.value;
+    els.templateSelect.innerHTML = '<option value="">Load a template…</option>' +
+      state.webhookTemplates.map(function (t) {
+        return '<option value="' + esc(t.id) + '">' + esc(t.name) + ' (' + esc(t.method) + ' ' + esc(t.status) + ')</option>';
+      }).join('');
+    if (current && state.webhookTemplates.some(function (t) { return t.id === current; })) {
+      els.templateSelect.value = current;
+    }
+    if (els.templateDelete) els.templateDelete.disabled = !els.templateSelect.value;
+  }
+
+  function applyTemplate(id) {
+    for (var i = 0; i < state.webhookTemplates.length; i++) {
+      var t = state.webhookTemplates[i];
+      if (t.id === id) {
+        els.testMethod.value = t.method;
+        els.testStatus.value = String(t.status);
+        if (!els.testStatus.value) els.testStatus.value = '200';
+        els.testBody.value = t.body;
+        els.templateSelect.value = t.id;
+        if (els.templateDelete) els.templateDelete.disabled = false;
+        return;
+      }
+    }
+  }
+
+  function saveCurrentTemplate() {
+    var name = prompt('Name for this event template:', '');
+    if (name === null) return;
+    name = String(name).trim();
+    if (!name) return;
+    state.webhookTemplates.push({
+      id: uid(),
+      name: name,
+      method: els.testMethod.value || 'POST',
+      status: parseInt(els.testStatus.value, 10) || 200,
+      body: els.testBody.value
+    });
+    saveState();
+    renderTemplateSelect();
+    els.templateSelect.value = state.webhookTemplates[state.webhookTemplates.length - 1].id;
+    if (els.templateDelete) els.templateDelete.disabled = false;
+  }
+
+  function deleteSelectedTemplate() {
+    var id = els.templateSelect.value;
+    if (!id) return;
+    state.webhookTemplates = state.webhookTemplates.filter(function (t) { return t.id !== id; });
+    saveState();
+    els.templateSelect.value = '';
+    renderTemplateSelect();
+  }
+
   function initWebhook() {
+    if (els.templateSelect) {
+      els.templateSelect.addEventListener('change', function () {
+        if (els.templateSelect.value) applyTemplate(els.templateSelect.value);
+        else if (els.templateDelete) els.templateDelete.disabled = true;
+      });
+    }
+    if (els.templateSave) els.templateSave.addEventListener('click', saveCurrentTemplate);
+    if (els.templateDelete) els.templateDelete.addEventListener('click', deleteSelectedTemplate);
+    renderTemplateSelect();
     if (els.webhookSearch) {
       els.webhookSearch.addEventListener('input', function () {
         webhookView.search = els.webhookSearch.value;
@@ -4457,6 +4537,19 @@
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
       overviewSort: ['default', 'name', 'status', 'latency', 'environment'].indexOf(data.overviewSort) !== -1 ? data.overviewSort : 'default',
       prettyJson: data.prettyJson === true,
+      webhookTemplates: Array.isArray(data.webhookTemplates)
+        ? data.webhookTemplates.filter(function (t) {
+            return t && typeof t.name === 'string';
+          }).map(function (t) {
+            return {
+              id: t.id || uid(),
+              name: t.name,
+              method: typeof t.method === 'string' ? t.method : 'POST',
+              status: typeof t.status === 'number' ? t.status : 200,
+              body: typeof t.body === 'string' ? t.body : '{}'
+            };
+          })
+        : [],
       collapsedPanels: data.collapsedPanels && typeof data.collapsedPanels === 'object' ? data.collapsedPanels : {},
       undoDelaySec: typeof data.undoDelaySec === 'number' && data.undoDelaySec >= 1 ? data.undoDelaySec : 8,
       retention: (function () {
@@ -4497,6 +4590,7 @@
       digestFrequency: state.digestFrequency,
       digestLastSent: state.digestLastSent,
       webhookQueue: state.webhookQueue,
+      webhookTemplates: state.webhookTemplates,
       logFilters: state.logFilters,
       theme: state.theme,
       passcodeHash: state.passcodeHash,
@@ -4585,6 +4679,7 @@
         els.undoDelaySelect.value = String(undoVal);
         if (els.undoDelaySelect.value !== String(undoVal)) els.undoDelaySelect.value = '8';
       }
+      renderTemplateSelect();
       applyRetention();
       forwardView.lastStatus = null;
       renderForwardStatus();

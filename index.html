@@ -189,6 +189,13 @@
           <button class="primary" id="test-send" type="submit">Send test event</button>
         </div>
         <div id="test-result" class="webhook-test-result" role="status"></div>
+        <div class="webhook-template-row">
+          <select id="template-select" aria-label="Event template">
+            <option value="">Load a template…</option>
+          </select>
+          <button class="text-btn" id="template-save" type="button">+ Save as template</button>
+          <button class="text-btn danger" id="template-delete" type="button" disabled>Delete</button>
+        </div>
       </form>
       <div class="webhook-filters">
         <div class="webhook-filter-row">

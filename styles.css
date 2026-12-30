@@ -3422,6 +3422,29 @@ h.sr-only {
   color: var(--muted);
 }
 
+.webhook-template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.webhook-template-row select {
+  flex: 1;
+  min-width: 120px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.webhook-template-row .text-btn:disabled {
+  opacity: 0.4;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }
