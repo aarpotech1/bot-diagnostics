@@ -2606,6 +2606,16 @@ body.wall-open {
   font-size: 12px;
 }
 
+.bulk-feedback {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--online);
+}
+
+.bulk-feedback:empty {
+  display: none;
+}
+
 @media (max-width: 420px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
   .bot-endpoint { max-width: 150px; }

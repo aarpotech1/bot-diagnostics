@@ -35,6 +35,8 @@
     bulkCheck: document.getElementById('bulk-check'),
     bulkMute: document.getElementById('bulk-mute'),
     bulkUnmute: document.getElementById('bulk-unmute'),
+    bulkEnv: document.getElementById('bulk-env'),
+    bulkFeedback: document.getElementById('bulk-feedback'),
     botSearch: document.getElementById('bot-search'),
     botSearchClear: document.getElementById('bot-search-clear'),
     csvImport: document.getElementById('csv-import'),
@@ -567,6 +569,7 @@
 
   var selectedBots = {};
   var botSearchQuery = '';
+  var bulkFeedbackTimer = null;
 
   function renderBulkBar() {
     if (!els.bulkSelectAll) return;
@@ -584,6 +587,7 @@
     if (els.bulkCheck) els.bulkCheck.disabled = selectedCount === 0;
     if (els.bulkMute) els.bulkMute.disabled = selectedCount === 0;
     if (els.bulkUnmute) els.bulkUnmute.disabled = selectedCount === 0;
+    if (els.bulkEnv) els.bulkEnv.disabled = selectedCount === 0;
   }
 
   function renderCheckStrip(bot) {
@@ -3621,6 +3625,33 @@
       saveState();
       render();
     });
+    if (els.bulkEnv) {
+      els.bulkEnv.addEventListener('click', function () {
+        var selected = state.bots.filter(function (bot) { return selectedBots[bot.id]; });
+        if (!selected.length) return;
+        var value = prompt(
+          'Environment for ' + selected.length + ' selected ' + (selected.length === 1 ? 'bot' : 'bots') +
+          ' (leave blank to clear):',
+          ''
+        );
+        if (value === null) return;
+        var env = String(value).trim();
+        selected.forEach(function (bot) {
+          bot.environment = env;
+        });
+        saveState();
+        render();
+        if (els.bulkFeedback) {
+          var message = 'Updated ' + selected.length + (selected.length === 1 ? ' bot' : ' bots') +
+            (env ? ' to ' + env : ' — environment cleared') + '.';
+          els.bulkFeedback.textContent = message;
+          clearTimeout(bulkFeedbackTimer);
+          bulkFeedbackTimer = setTimeout(function () {
+            if (els.bulkFeedback) els.bulkFeedback.textContent = '';
+          }, 5000);
+        }
+      });
+    }
   }
 
   /* Alert history log */
