@@ -61,6 +61,8 @@
     lockRoot: document.getElementById('lock-root'),
     btnSearch: document.getElementById('btn-search'),
     searchRoot: document.getElementById('search-root'),
+    prettyJsonCmd: document.getElementById('pretty-json-cmd'),
+    prettyJsonWebhook: document.getElementById('pretty-json-webhook'),
     incidents: document.getElementById('incidents'),
     webhookBot: document.getElementById('webhook-bot'),
     webhookList: document.getElementById('webhook-list'),
@@ -172,6 +174,7 @@
       logFilters: [],
       theme: 'system',
       passcodeHash: '',
+      prettyJson: false,
       retention: { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 },
       autoCheck: true
     };
@@ -210,6 +213,7 @@
       }).slice(0, 20);
       if (parsed.theme !== 'light' && parsed.theme !== 'dark') parsed.theme = 'system';
       if (typeof parsed.passcodeHash !== 'string') parsed.passcodeHash = '';
+      if (typeof parsed.prettyJson !== 'boolean') parsed.prettyJson = false;
       if (!Array.isArray(parsed.logFilters)) parsed.logFilters = [];
       parsed.logFilters = parsed.logFilters.filter(function (f) {
         return f && typeof f.name === 'string';
@@ -1976,6 +1980,47 @@
     els.cmdBot.value = selected;
   }
 
+  /* JSON pretty-print toggle */
+  function formatJsonBody(text) {
+    var raw = String(text === null || text === undefined ? '' : text);
+    if (!state.prettyJson) return { valid: true, text: raw };
+    try {
+      var parsed = JSON.parse(raw);
+      return { valid: true, text: JSON.stringify(parsed, null, 2) };
+    } catch (e) {
+      return {
+        valid: false,
+        text: raw ? raw + '\n\n(Not valid JSON)' : '(Not valid JSON: empty body)'
+      };
+    }
+  }
+
+  function syncPrettyJsonToggles() {
+    if (els.prettyJsonCmd) els.prettyJsonCmd.checked = !!state.prettyJson;
+    if (els.prettyJsonWebhook) els.prettyJsonWebhook.checked = !!state.prettyJson;
+  }
+
+  function initPrettyJson() {
+    function onChange(checked) {
+      state.prettyJson = !!checked;
+      saveState();
+      syncPrettyJsonToggles();
+      renderCmd();
+      renderWebhookList();
+    }
+    if (els.prettyJsonCmd) {
+      els.prettyJsonCmd.addEventListener('change', function () {
+        onChange(els.prettyJsonCmd.checked);
+      });
+    }
+    if (els.prettyJsonWebhook) {
+      els.prettyJsonWebhook.addEventListener('change', function () {
+        onChange(els.prettyJsonWebhook.checked);
+      });
+    }
+    syncPrettyJsonToggles();
+  }
+
   function renderCmdPresets() {
     if (!els.cmdPresets) return;
     if (!state.presets.length) {
@@ -2147,7 +2192,7 @@
       if (latest.httpStatus !== null && latest.httpStatus !== undefined) meta += ' · HTTP ' + latest.httpStatus;
       var output = '';
       if (latest.ok) {
-        output = latest.response ? esc(latest.response) : '(empty response)';
+        output = latest.response ? esc(formatJsonBody(latest.response).text) : '(empty response)';
       } else {
         if (latest.error) output += 'Error: ' + esc(latest.error);
         if (latest.response) output += (output ? '\n\n' : '') + esc(latest.response);
@@ -2441,7 +2486,8 @@
       var headerLines = Object.keys(ev.headers || {}).map(function (key) {
         return key + ': ' + ev.headers[key];
       }).join('\n') || '(no headers)';
-      var preview = ev.body.length > 180 ? ev.body.slice(0, 180) + '…' : ev.body;
+      var bodyText = ev.body ? formatJsonBody(ev.body).text : '';
+      var preview = bodyText.length > 180 ? bodyText.slice(0, 180) + '…' : bodyText;
       var metaParts = [];
       if (ev.duration !== null) metaParts.push(ev.duration + ' ms');
       metaParts.push(Object.keys(ev.headers || {}).length + ' headers');
@@ -2475,7 +2521,7 @@
                 '<div class="event-detail-label">Headers</div>' +
                 '<pre class="event-headers">' + esc(headerLines) + '</pre>' +
                 '<div class="event-detail-label">Body</div>' +
-                '<pre class="event-full-body">' + esc(ev.body || '(empty body)') + '</pre>' +
+                '<pre class="event-full-body">' + esc(ev.body ? bodyText : '(empty body)') + '</pre>' +
               '</div>'
             : '') +
         '</div>'
@@ -3663,6 +3709,7 @@
         : [],
       theme: data.theme === 'light' || data.theme === 'dark' ? data.theme : 'system',
       passcodeHash: typeof data.passcodeHash === 'string' ? data.passcodeHash : '',
+      prettyJson: data.prettyJson === true,
       retention: (function () {
         var defaults = { events: 100, tests: 50, incidents: 100, webhookEvents: 100, alertHistory: 100 };
         var src = data.retention && typeof data.retention === 'object' ? data.retention : {};
@@ -3703,6 +3750,7 @@
       logFilters: state.logFilters,
       theme: state.theme,
       passcodeHash: state.passcodeHash,
+      prettyJson: state.prettyJson,
       retention: state.retention,
       autoCheck: state.autoCheck
     };
@@ -5217,6 +5265,7 @@
   initRetention();
   initPasscode();
   initSearch();
+  initPrettyJson();
   applyRetention();
   renderCmdBotOptions();
   renderCmd();
